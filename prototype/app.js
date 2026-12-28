@@ -710,6 +710,7 @@ async function loadCentralData() {
         metrics: installation.metrics || {},
         cluster: installation.cluster || {},
         services: installation.services || {},
+        cloudflare: installation.cloudflare || null,
         status: client.status === "inactive" ? "inactive" : installation.status,
         lastSeen: formatDateTime(installation.lastSeenAt),
         lastSeenAt: installation.lastSeenAt || null,
@@ -3250,6 +3251,46 @@ function renderServiceInventory(services = {}, platform = "") {
   `;
 }
 
+function cloudflareTunnelState(cloudflare) {
+  if (!cloudflare) return { label: "sem dados", tone: "unknown", note: "Este servidor ainda nao envia os enderecos. Atualize o TronSystem para a 0.1.157 ou superior." };
+  if (!cloudflare.enabled) return { label: "desabilitado", tone: "unknown", note: "O Cloudflare Tunnel esta desabilitado no TronSystem deste servidor." };
+  if (!cloudflare.tokenConfigured) return { label: "sem token", tone: "warning", note: "Nenhum token do tunnel foi configurado no TronSystem deste servidor." };
+  if (!(cloudflare.connections > 0)) return { label: "desconectado", tone: "offline", note: "O tunnel nao esta conectado a Cloudflare. Os enderecos abaixo podem estar fora do ar." };
+  return { label: "conectado", tone: "online", note: "" };
+}
+
+function renderCloudflarePanel(cloudflare, wide = false) {
+  const state = cloudflareTunnelState(cloudflare);
+  const routes = cloudflare?.enabled && cloudflare.tokenConfigured && Array.isArray(cloudflare.routes) ? cloudflare.routes : [];
+  const note = state.tone === "offline" && !routes.length
+    ? "O tunnel nao esta conectado a Cloudflare e nenhum endereco foi recebido ainda."
+    : state.note || (routes.length ? "" : "Nenhum endereco publico cadastrado neste tunnel.");
+  return `
+      <article class="ops-panel ${wide ? "ops-panel-wide " : ""}cloudflare-panel">
+        <div class="ops-panel-head">
+          <div>
+            <h3>Enderecos Cloudflare</h3>
+            <span>enderecos publicos vinculados ao token deste servidor</span>
+          </div>
+          <span class="ops-chip ${escapeHtml(state.tone)}">${escapeHtml(state.label)}</span>
+        </div>
+        ${note ? `<p class="empty-note">${escapeHtml(note)}</p>` : ""}
+        ${routes.length ? `
+          <div class="service-table">
+            <div class="service-header cloudflare-row" aria-hidden="true"><span>Endereco publico</span><span>Destino</span></div>
+            ${routes.map((route) => `
+              <article class="service-row cloudflare-row">
+                <div class="service-name"><strong>${escapeHtml(route.hostname + (route.path ? ` (${route.path})` : ""))}</strong></div>
+                <small class="service-detail">${escapeHtml(route.service || "-")}</small>
+              </article>
+            `).join("")}
+          </div>
+          <p class="empty-note">Lista recebida em ${escapeHtml(formatDateTime(cloudflare.routesUpdatedAt))}</p>
+        ` : ""}
+      </article>
+  `;
+}
+
 function standbyClientView(client) {
   const cluster = client.cluster || {};
   const standby = standbyDashboardPayload(cluster) || {};
@@ -3735,6 +3776,8 @@ function renderClientDetail(client) {
 
     ${renderHaOperationalPanel(client)}
 
+    ${hasHa ? `<section class="ops-grid">${renderCloudflarePanel(client.cloudflare, true)}</section>` : ""}
+
     ${renderHaNodeTabs(client, activeHaNodeTab)}
 
     <section class="ha-node-panel" data-ha-node-panel="primary" ${hasHa && activeHaNodeTab !== "primary" ? "hidden" : ""}>
@@ -3805,6 +3848,8 @@ function renderClientDetail(client) {
           </div>
           ${performanceLineChart(cpuSeries, memorySeries, diskSeries, storage)}
         </article>
+
+        ${!hasHa && (client.cloudflare || (client.installation && platform !== "windows")) ? renderCloudflarePanel(client.cloudflare) : ""}
       </div>
     </section>
 

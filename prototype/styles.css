@@ -2792,6 +2792,16 @@ tr:last-child td {
   padding: 8px 12px;
 }
 
+.cloudflare-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.service-row.cloudflare-row strong,
+.service-row.cloudflare-row small {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .service-header {
   position: sticky;
   top: 0;

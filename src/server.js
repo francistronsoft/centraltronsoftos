@@ -907,6 +907,7 @@ function upsertInstallation(db, client, payload) {
     host: normalizedHostPayload(payload, existing),
     cluster: payload.cluster || {},
     services: normalizeServiceInventory(payload, existing?.services || {}),
+    cloudflare: normalizeCloudflare(payload.cloudflare, existing?.cloudflare),
     backups: normalizeBackups(payload.backups || {}),
     metrics: incomingMetrics(payload, existing?.metrics || {}),
     lastSeenAt: nowIso(),
@@ -956,6 +957,7 @@ function upsertInstallationForClient(db, client, payload) {
     host: normalizedHostPayload(payload, existing),
     cluster: payload.cluster || {},
     services: normalizeServiceInventory(payload, existing?.services || {}),
+    cloudflare: normalizeCloudflare(payload.cloudflare, existing?.cloudflare),
     backups: normalizeBackups(payload.backups || {}),
     metrics: incomingMetrics(payload, existing?.metrics || {}),
     lastSeenAt: nowIso(),
@@ -1089,6 +1091,32 @@ function normalizeServiceInventory(payload = {}, previous = {}) {
     detail: String(source.detail || source.Detail || ""),
     apps,
     containers
+  };
+}
+
+function normalizeCloudflare(cloudflare = null, previous = null) {
+  if (!cloudflare || typeof cloudflare !== "object") return previous || null;
+  const received = Array.isArray(cloudflare.routes);
+  const collectedAt = cloudflare.collectedAt || nowIso();
+  // Sem lista neste heartbeat (tunnel parado ou recusado), mantem a ultima conhecida.
+  const routes = received
+    ? cloudflare.routes
+        .filter((route) => route && typeof route === "object" && route.hostname)
+        .map((route) => ({
+          hostname: String(route.hostname).slice(0, 253),
+          path: String(route.path || "").slice(0, 200),
+          service: String(route.service || "").slice(0, 300)
+        }))
+        .slice(0, 100)
+    : previous?.routes || [];
+  return {
+    enabled: cloudflare.enabled === true,
+    tokenConfigured: cloudflare.tokenConfigured === true,
+    running: cloudflare.running === true,
+    connections: Math.max(0, Number(cloudflare.connections) || 0),
+    routes,
+    routesUpdatedAt: received ? collectedAt : previous?.routesUpdatedAt || null,
+    collectedAt
   };
 }
 
@@ -1874,6 +1902,7 @@ function publicInstallation(db, installation) {
     host: installation.host,
     cluster: installation.cluster || {},
     services: installation.services || {},
+    cloudflare: installation.cloudflare || null,
     backups: normalizeBackups(installation.backups || {}),
     googleDrive: googleDriveCredential ? {
       accountEmail: googleDriveCredential.accountEmail || "",
@@ -2695,6 +2724,7 @@ async function handleHeartbeat(request, response) {
   installation.host = normalizedHostPayload(payload, installation);
   installation.cluster = { ...(installation.cluster || {}), ...(payload.cluster || {}) };
   installation.services = normalizeServiceInventory(payload, installation.services || {});
+  installation.cloudflare = normalizeCloudflare(payload.cloudflare, installation.cloudflare);
   installation.backups = normalizeBackups({ ...(installation.backups || {}), ...(payload.backups || {}) });
   installation.metrics = incomingMetrics(payload, installation.metrics || {});
   installation.lastSeenAt = nowIso();
