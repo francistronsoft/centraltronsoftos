@@ -2558,6 +2558,16 @@ function monthKey(date) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+function growthDateLabel(point, withYear = false) {
+  // Datas sem horario sao dias de calendario; converter o fuso mudaria o dia.
+  return point.date.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    ...(withYear ? { year: "numeric" } : {}),
+    ...(point.dateOnly ? { timeZone: "UTC" } : {})
+  });
+}
+
 function databaseGrowthSeries(database = {}) {
   const history = Array.isArray(database.history) ? database.history : [];
   const points = history
@@ -2566,6 +2576,7 @@ function databaseGrowthSeries(database = {}) {
       const date = rawDate.includes("T") ? new Date(rawDate) : new Date(`${rawDate}T00:00:00Z`);
       return {
         date,
+        dateOnly: !rawDate.includes("T"),
         sizeMb: Number(item.sizeMb)
       };
     })
@@ -2583,7 +2594,11 @@ function databaseGrowthSeries(database = {}) {
     const key = mode === "mes" ? monthKey(point.date) : weekKey(point.date);
     buckets.set(key, point);
   });
-  const grouped = [...buckets.entries()].map(([label, point]) => ({ label, sizeMb: point.sizeMb }));
+  const grouped = [...buckets.values()].map((point) => ({
+    label: growthDateLabel(point),
+    fullLabel: growthDateLabel(point, true),
+    sizeMb: point.sizeMb
+  }));
   const visible = grouped.slice(-12);
   return {
     mode,
@@ -2608,7 +2623,7 @@ function databaseGrowthChart(database = {}) {
   const range = Math.max(1, max - min);
   const bars = series.points.map((point) => {
     const height = Math.max(12, Math.round(((point.sizeMb - min) / range) * 72) + 20);
-    return `<span title="${escapeHtml(point.label)} - ${escapeHtml(point.sizeMb.toFixed(1))} MB" style="height:${height}%"><small>${escapeHtml(point.label.replace("-", "/"))}</small></span>`;
+    return `<span title="${escapeHtml(point.fullLabel)} - ${escapeHtml(point.sizeMb.toFixed(1))} MB" style="height:${height}%"><small>${escapeHtml(point.label)}</small></span>`;
   }).join("");
   const delta = series.deltaMb;
   const deltaText = Number.isFinite(delta)

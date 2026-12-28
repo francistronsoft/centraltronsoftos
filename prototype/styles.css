@@ -1695,8 +1695,12 @@ tr.clickable-row:hover,
 }
 
 .growth-bars {
-  grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   height: 130px;
+  padding-bottom: 26px;
+  container-type: inline-size;
 }
 
 .growth-bars span {
@@ -1708,13 +1712,17 @@ tr.clickable-row:hover,
 
 .growth-bars small {
   position: absolute;
-  bottom: -24px;
+  bottom: -18px;
   color: var(--ops-muted);
   font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
-  transform: rotate(-35deg);
-  transform-origin: center;
+}
+
+@container (max-width: 400px) {
+  .growth-bars:has(span:nth-child(8)) span:nth-last-child(even) small {
+    display: none;
+  }
 }
 
 .mini-bars.warning span {
