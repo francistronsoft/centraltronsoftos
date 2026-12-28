@@ -1569,6 +1569,7 @@ function renderEnvironments() {
         client.city,
         client.state,
         client.environment,
+        client.installation?.tronsoftos?.version,
         client.database,
         client.host?.hostname,
         client.host?.ip,
@@ -1609,6 +1610,7 @@ function renderEnvironments() {
       const pairing = paired
         ? `<span class="status online">Pareado</span><br><span class="muted-cell">${escapeHtml(client.installation?.installationId || "")}</span>`
         : `<span class="status unknown">Pendente</span>${client.pairingToken ? `<br>${renderTokenCopy(client.pairingToken)}` : ""}`;
+      const version = client.installation?.tronsoftos?.version || "-";
       const database = paired ? databaseVersion(client.installation) : "-";
       const lastSeen = paired ? formatDateTime(client.lastSeenAt) : formatDateTime(client.pairingTokenInfo?.createdAt || client.rawClient?.createdAt);
       return `
@@ -1619,6 +1621,7 @@ function renderEnvironments() {
           <td>${pairing}</td>
           <td><span class="index-pill ${supportsHa ? (hasHa ? "online" : "unknown") : "neutral"}">${supportsHa ? escapeHtml(haLabel) : "N/A"}</span></td>
           <td>${escapeHtml(client.environment || "Ambiente principal")}</td>
+          <td>${escapeHtml(version)}</td>
           <td><span class="status ${escapeHtml(status)}">${escapeHtml(status === "inactive" ? "Inativo" : (paired ? (statusLabels[status] || status) : "Pendente"))}</span></td>
           <td>${escapeHtml(database || "-")}</td>
           <td>${escapeHtml(lastSeen)}</td>
@@ -1630,7 +1633,7 @@ function renderEnvironments() {
     })
     .join("") || `
       <tr>
-        <td colspan="10" class="empty-cell">Nenhum ambiente encontrado neste filtro.</td>
+        <td colspan="11" class="empty-cell">Nenhum ambiente encontrado neste filtro.</td>
       </tr>
     `;
 
