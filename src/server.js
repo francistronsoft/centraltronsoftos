@@ -1720,6 +1720,10 @@ function databaseAlertDetails(database = {}) {
   };
 }
 
+function isDatabaseHealthAlert(alert = {}) {
+  return alert.details?.kind === "database" || String(alert.code || "").startsWith("database.unhealthy.");
+}
+
 function syncDatabaseHealthAlerts(db, installation) {
   const databases = Array.isArray(installation.database?.databases) && installation.database.databases.length
     ? installation.database.databases
@@ -1758,7 +1762,7 @@ function syncDatabaseHealthAlerts(db, installation) {
 
   db.alerts.forEach((alert) => {
     if (alert.installationId !== installation.installationId || alert.status !== "open") return;
-    if (alert.details?.kind !== "database" && !String(alert.code || "").startsWith("database.unhealthy.")) return;
+    if (!isDatabaseHealthAlert(alert)) return;
     if (activeCodes.has(alert.code)) return;
     alert.status = "resolved";
     alert.resolvedAt = nowIso();
@@ -1819,6 +1823,8 @@ function upsertHeartbeatAlerts(db, installation, alerts = []) {
   db.alerts.forEach((alert) => {
     if (alert.installationId !== installation.installationId || alert.status !== "open") return;
     if (alert.code && activeCodes.has(alert.code)) return;
+    // Opened and closed by syncDatabaseHealthAlerts; closing here would reopen a new one on every heartbeat.
+    if (isDatabaseHealthAlert(alert)) return;
     alert.status = "resolved";
     alert.resolvedAt = nowIso();
     alert.updatedAt = nowIso();

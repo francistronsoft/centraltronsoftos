@@ -10,6 +10,7 @@ let currentUser = null;
 let currentClients = [];
 let currentInstallations = [];
 let currentAlerts = [];
+const alertGroupsExpanded = new Map();
 let currentAuthEvents = [];
 let currentResellers = [];
 let currentUsers = [];
@@ -4030,56 +4031,120 @@ function eventContext(event) {
   };
 }
 
+function alertTime(alert) {
+  return new Date(alert.openedAt || alert.receivedAt || alert.createdAt || 0).getTime() || 0;
+}
+
+function groupAlertsByClient(alerts) {
+  const severityWeight = { critical: 0, warning: 1, info: 2 };
+  const clients = new Map();
+  alerts.filter(isVisibleAlert).forEach((alert) => {
+    const context = alertContext(alert);
+    const clientKey = context.client?.id || alert.clientId || alert.installationId || "";
+    if (!clients.has(clientKey)) clients.set(clientKey, { key: clientKey, context, occurrences: new Map() });
+    const occurrences = clients.get(clientKey).occurrences;
+    const key = [alert.installationId, alert.code || alert.title, alert.code ? "" : alert.message].join("|");
+    const item = occurrences.get(key);
+    if (!item) {
+      occurrences.set(key, { alert, context, count: 1, firstAt: alertTime(alert) });
+      return;
+    }
+    item.count += 1;
+    item.firstAt = Math.min(item.firstAt, alertTime(alert));
+    const isOpen = alert.status !== "resolved";
+    const currentIsOpen = item.alert.status !== "resolved";
+    if (isOpen === currentIsOpen ? alertTime(alert) > alertTime(item.alert) : isOpen) item.alert = alert;
+  });
+  return [...clients.values()].map((group) => ({
+    ...group,
+    items: [...group.occurrences.values()].sort((left, right) =>
+      Number(left.alert.status === "resolved") - Number(right.alert.status === "resolved")
+      || (severityWeight[left.alert.severity] ?? 9) - (severityWeight[right.alert.severity] ?? 9)
+      || alertTime(right.alert) - alertTime(left.alert))
+  }));
+}
+
 function renderAlerts() {
   const list = document.querySelector("#alerts-list");
   const severityFilter = document.querySelector("#alert-filter")?.value || "";
   const statusFilter = document.querySelector("#alert-status-filter")?.value || "";
   const textFilter = (document.querySelector("#alert-search")?.value || "").trim().toLowerCase();
   if (!list) return;
-  const visibleAlerts = currentAlerts
-    .filter(isVisibleAlert)
-    .filter((alert) => {
-      const context = alertContext(alert);
-      const isResolved = alert.status === "resolved";
-      const searchable = [
-        context.clientName,
-        context.document,
-        context.resellerName,
-        context.environment,
-        alert.title,
-        alert.message,
-        alert.code
-      ].filter(Boolean).join(" ").toLowerCase();
-      if (textFilter && !searchable.includes(textFilter)) return false;
-      if (statusFilter === "open" && isResolved) return false;
-      if (statusFilter === "resolved" && !isResolved) return false;
-      return !severityFilter || alert.severity === severityFilter;
+  const groups = groupAlertsByClient(currentAlerts)
+    .map((group) => {
+      const items = group.items.filter(({ alert, context }) => {
+        const isResolved = alert.status === "resolved";
+        const searchable = [
+          context.clientName,
+          context.document,
+          context.resellerName,
+          context.environment,
+          alert.title,
+          alert.message,
+          alert.code
+        ].filter(Boolean).join(" ").toLowerCase();
+        if (textFilter && !searchable.includes(textFilter)) return false;
+        if (statusFilter === "open" && isResolved) return false;
+        if (statusFilter === "resolved" && !isResolved) return false;
+        return !severityFilter || alert.severity === severityFilter;
+      });
+      const open = items.filter(({ alert }) => alert.status !== "resolved");
+      return {
+        ...group,
+        items,
+        open: open.length,
+        critical: open.filter(({ alert }) => alert.severity === "critical").length,
+        latestAt: Math.max(0, ...items.map(({ alert }) => alertTime(alert)))
+      };
     })
-    .slice()
-    .sort((a, b) => new Date(b.openedAt || 0) - new Date(a.openedAt || 0));
+    .filter((group) => group.items.length > 0)
+    .sort((left, right) => right.critical - left.critical || right.open - left.open || right.latestAt - left.latestAt);
 
-  list.innerHTML = visibleAlerts
-    .map((alert) => {
-      const context = alertContext(alert);
-      return `
-        <article class="alert-row ${escapeHtml(alert.severity)} ${alert.status === "resolved" ? "resolved" : ""}">
-          <div>
-            <span class="alert-severity ${escapeHtml(alert.severity)}">${escapeHtml(severityLabels[alert.severity] || alert.severity)}</span>
-            <strong>${escapeHtml(alert.title || alert.code || "Alerta")}</strong>
-            <p>${escapeHtml(alert.message || "Sem detalhes")}</p>
-          </div>
-          <div>
-            <span>${escapeHtml(context.clientName)}</span>
-            <small>${escapeHtml([context.document, context.resellerName, context.environment].filter(Boolean).join(" / "))}</small>
-          </div>
-          <div>
-            <span>${escapeHtml(alert.status === "resolved" ? "Resolvido" : "Aberto")}</span>
-            <small>${escapeHtml(formatRelativeTime(alert.openedAt))}</small>
-          </div>
-        </article>
-      `;
-    })
-    .join("") || `<div class="empty-monitor">Nenhum alerta encontrado.</div>`;
+  list.innerHTML = groups.map((group) => {
+    const expanded = alertGroupsExpanded.get(group.key) ?? group.open > 0;
+    const { context } = group;
+    const tone = group.critical ? "critical" : group.open ? "warning" : "resolved";
+    const summary = group.open
+      ? `${group.open} ${group.open === 1 ? "aberto" : "abertos"}${group.critical ? ` (${group.critical} ${group.critical === 1 ? "critico" : "criticos"})` : ""}`
+      : "Nenhum aberto";
+    return `
+      <details class="alert-group ${tone}" data-alert-group="${escapeHtml(group.key)}" ${expanded ? "open" : ""}>
+        <summary>
+          <span>
+            <strong>${escapeHtml(context.clientName)}</strong>
+            <small>${escapeHtml([context.document, context.resellerName].filter(Boolean).join(" / "))}</small>
+          </span>
+          <span class="alert-group-count">${escapeHtml(summary)}</span>
+          <small>Ultimo ${escapeHtml(formatRelativeTime(group.latestAt))}</small>
+        </summary>
+        <div class="alert-group-items">
+          ${group.items.map(({ alert, context: itemContext, count, firstAt }) => `
+            <article class="alert-row ${escapeHtml(alert.severity)} ${alert.status === "resolved" ? "resolved" : ""}">
+              <div>
+                <span class="alert-severity ${escapeHtml(alert.severity)}">${escapeHtml(severityLabels[alert.severity] || alert.severity)}</span>
+                <strong>${escapeHtml(alert.title || alert.code || "Alerta")}</strong>
+                <p>${escapeHtml(alert.message || "Sem detalhes")}</p>
+              </div>
+              <div>
+                <span>${escapeHtml(itemContext.environment)}</span>
+                ${count > 1 ? `<small>${count} ocorrencias desde ${escapeHtml(formatDateTime(firstAt))}</small>` : ""}
+              </div>
+              <div>
+                <span>${escapeHtml(alert.status === "resolved" ? "Resolvido" : "Aberto")}</span>
+                <small>${escapeHtml(formatRelativeTime(alert.openedAt))}</small>
+              </div>
+            </article>
+          `).join("")}
+        </div>
+      </details>
+    `;
+  }).join("") || `<div class="empty-monitor">Nenhum alerta encontrado.</div>`;
+  list.querySelectorAll("[data-alert-group] > summary").forEach((summary) => {
+    summary.addEventListener("click", () => {
+      const group = summary.parentElement;
+      alertGroupsExpanded.set(group.dataset.alertGroup, !group.open);
+    });
+  });
 }
 
 function renderResellers() {

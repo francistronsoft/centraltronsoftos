@@ -2623,6 +2623,71 @@ tr:last-child td {
   padding: 18px;
 }
 
+.alert-group {
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--muted);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.alert-group.critical {
+  border-left-color: var(--danger);
+}
+
+.alert-group.warning {
+  border-left-color: var(--warn);
+}
+
+.alert-group > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  padding: 14px;
+  cursor: pointer;
+}
+
+.alert-group > summary > span:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.alert-group > summary::before {
+  content: "\25B8";
+  color: var(--muted);
+}
+
+.alert-group[open] > summary::before {
+  content: "\25BE";
+}
+
+.alert-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.alert-group > summary small {
+  color: var(--muted);
+}
+
+.alert-group > summary > span:first-child small {
+  display: block;
+  margin-top: 4px;
+}
+
+.alert-group-count {
+  font-weight: 700;
+}
+
+.alert-group.critical .alert-group-count {
+  color: var(--danger);
+}
+
+.alert-group-items {
+  display: grid;
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+
 .alert-row {
   display: grid;
   grid-template-columns: minmax(260px, 1fr) minmax(180px, 0.7fr) minmax(120px, 0.4fr);
