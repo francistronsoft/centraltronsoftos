@@ -72,3 +72,18 @@ test('filters by current status and remembers what the user collapsed', () => {
   assert.match(render(alerts)[0], /" open>/);
   assert.doesNotMatch(render(alerts, {}, new Map([['A', false]]))[0], /" open>/);
 });
+
+test('shows when the problem began on the client, even if the delivery was late', () => {
+  const context = serverContext();
+  const db = { alerts: [] };
+  const installation = { installationId: 'i1', clientId: 'c1' };
+  const send = startedAt => context.upsertHeartbeatAlerts(db, installation, [{ code: 'MEM', title: 'Memoria', severity: 'warning', startedAt }]);
+  send(undefined);
+  assert.equal(db.alerts[0].openedAt, '2026-12-28T12:00:00.000Z');
+  send('2026-12-28T05:05:04.550Z');
+  send('2026-12-28T09:00:00.000Z');
+  assert.equal(db.alerts.length, 1);
+  assert.equal(db.alerts[0].openedAt, '2026-12-28T05:05:04.550Z');
+  for (const invalid of ['2027-01-01T00:00:00.000Z', 'x', null]) assert.equal(context.alertStartedAt({ startedAt: invalid }), '2026-12-28T12:00:00.000Z');
+  assert.equal(context.alertStartedAt({ details: { alert: { createdAt: '2026-12-28T05:05:04.550Z' } } }), '2026-12-28T05:05:04.550Z');
+});

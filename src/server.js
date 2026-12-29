@@ -1806,6 +1806,17 @@ function heartbeatAlertCode(alert = {}) {
   return fallback.toUpperCase().slice(0, 96);
 }
 
+// When the problem began on the client; a delayed delivery must not look like a new problem.
+function alertStartedAt(alert = {}) {
+  const now = nowIso();
+  const started = new Date(alert.startedAt || alert.details?.alert?.createdAt || NaN);
+  return Number.isFinite(started.getTime()) && started < new Date(now) ? started.toISOString() : now;
+}
+
+function earlierAlertStart(existing, startedAt) {
+  return existing.openedAt && new Date(existing.openedAt) <= new Date(startedAt) ? existing.openedAt : startedAt;
+}
+
 function upsertHeartbeatAlerts(db, installation, alerts = []) {
   if (!Array.isArray(alerts)) return;
   const normalizedAlerts = alerts
@@ -1815,6 +1826,7 @@ function upsertHeartbeatAlerts(db, installation, alerts = []) {
       message: String(alert.message || "").trim(),
       severity: normalizeSeverity(alert.severity || "info"),
       source: alert.source || "TronSoftOS",
+      startedAt: alertStartedAt(alert),
       details: alert.details || {}
     }))
     .filter((alert) => alert.code || alert.title || alert.message);
@@ -1841,6 +1853,7 @@ function upsertHeartbeatAlerts(db, installation, alerts = []) {
       existing.message = incoming.message || existing.message;
       existing.severity = incoming.severity;
       existing.source = incoming.source;
+      existing.openedAt = earlierAlertStart(existing, incoming.startedAt);
       existing.details = incoming.details;
       existing.updatedAt = nowIso();
     } else {
@@ -1855,7 +1868,7 @@ function upsertHeartbeatAlerts(db, installation, alerts = []) {
         status: "open",
         source: incoming.source,
         details: incoming.details,
-        openedAt: nowIso(),
+        openedAt: incoming.startedAt,
         updatedAt: nowIso(),
         resolvedAt: null
       });
@@ -2764,6 +2777,7 @@ async function handleAlert(request, response) {
     existing.title = title;
     existing.message = payload.message || "";
     existing.severity = severity;
+    existing.openedAt = earlierAlertStart(existing, alertStartedAt(payload));
     existing.details = payload.details || {};
     existing.updatedAt = nowIso();
     addEvent(db, "alert_update", installation, payload);
@@ -2786,7 +2800,7 @@ async function handleAlert(request, response) {
     severity,
     status: "open",
     details: payload.details || {},
-    openedAt: nowIso(),
+    openedAt: alertStartedAt(payload),
     resolvedAt: null
   };
 
