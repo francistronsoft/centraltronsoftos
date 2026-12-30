@@ -774,6 +774,8 @@ function refreshCentralDataSoon() {
   loadCentralData().catch(showError);
 }
 
+setupMetricHistory();
+
 function startDashboardAutoRefresh() {
   if (dashboardRefreshTimer) clearInterval(dashboardRefreshTimer);
   if (refreshLabelTimer) clearInterval(refreshLabelTimer);
@@ -1068,17 +1070,6 @@ function temperatureStatus(client) {
   if (value >= 85) return { label, tone: "offline", detail: "critica" };
   if (value >= 70) return { label, tone: "warning", detail: "atencao" };
   return { label, tone: "online", detail: "ok" };
-}
-
-function temperatureSeriesValues(metrics = {}) {
-  return metricSeriesValues(metrics, [
-    "temperatureCelsius",
-    "temperature",
-    "temperatureC",
-    "tempCelsius",
-    "cpuTemperature",
-    "cpuTempCelsius"
-  ]).filter((point) => point.value > 0 && point.value < 130);
 }
 
 function parseBackupTimestamp(value) {
@@ -2493,8 +2484,6 @@ function renderDatabasesIndexAuditHistory(databaseInfo = {}) {
 
 function detailTemperaturePanel(client) {
   const temperature = temperatureStatus(client);
-  const series = temperatureSeriesValues(client?.metrics || {});
-  const current = temperatureValue(client);
   return `
     <article class="ops-panel temperature-panel">
       <div class="ops-panel-head">
@@ -2509,7 +2498,7 @@ function detailTemperaturePanel(client) {
         <strong>${escapeHtml(temperature.label === "-" ? "Sem sensor" : temperature.label)}</strong>
         <small>${escapeHtml(temperature.detail)}</small>
       </div>
-      ${temperatureLineChart(series, current)}
+      ${metricHistoryPanel(client, "temperature")}
     </article>
   `;
 }
@@ -2657,37 +2646,9 @@ function metricSeriesValues(metrics = {}, valueKeys = [], patterns = []) {
     const label = date && Number.isFinite(date.getTime())
       ? date.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
       : "sem horario";
-    return { value, label };
+    return { value, label, time: date && Number.isFinite(date.getTime()) ? date.getTime() : null };
   }).filter((point) => Number.isFinite(point.value));
   return values.slice(-48);
-}
-
-function metricLinePath(points, width, height, padding) {
-  if (!points.length) return "";
-  const usableWidth = width - padding.left - padding.right;
-  const usableHeight = height - padding.top - padding.bottom;
-  return points.map((point, index) => {
-    const x = padding.left + (points.length === 1 ? usableWidth / 2 : (index / (points.length - 1)) * usableWidth);
-    const y = padding.top + usableHeight - (Math.max(0, Math.min(100, point.value)) / 100) * usableHeight;
-    return `${index === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-  }).join(" ");
-}
-
-function metricAreaPath(points, width, height, padding) {
-  const line = metricLinePath(points, width, height, padding);
-  if (!line) return "";
-  const usableWidth = width - padding.left - padding.right;
-  const baseY = height - padding.bottom;
-  const firstX = padding.left;
-  const lastX = padding.left + (points.length === 1 ? usableWidth / 2 : usableWidth);
-  return `${line} L ${lastX.toFixed(1)} ${baseY} L ${firstX.toFixed(1)} ${baseY} Z`;
-}
-
-function metricSummary(points) {
-  const normalizedPoints = points.map((point) => typeof point === "number" ? { value: point, label: "sem horario" } : point);
-  const peak = normalizedPoints.reduce((highest, point) => point.value > highest.value ? point : highest, normalizedPoints[0]);
-  const latest = normalizedPoints[normalizedPoints.length - 1];
-  return { peak, latest };
 }
 
 function bytesPerSecondLabel(value) {
@@ -2696,305 +2657,251 @@ function bytesPerSecondLabel(value) {
   return `${bytesLabel(number)}/s`;
 }
 
-function networkMetricRows(metrics = {}) {
-  const network = metrics.network && typeof metrics.network === "object" ? metrics.network : {};
-  const latestRows = Array.isArray(network.latest) ? network.latest : network.latest ? [network.latest] : [];
-  const rows = Array.isArray(network.series) && network.series.length ? network.series : latestRows;
-  return rows.map((row) => {
-    const dateValue = row.createdAt || row.collectedAt || row.timestamp || row.time || row.readAt;
-    const date = dateValue ? new Date(dateValue) : null;
-    const label = date && Number.isFinite(date.getTime())
-      ? date.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
-      : "sem horario";
-    return { ...row, label };
-  }).slice(-48);
+const metricHistoryRanges = { "24h": "24 horas", "7d": "7 dias", "30d": "30 dias" };
+const metricHistoryCache = new Map();
+let metricHistoryRange = "7d";
+
+const percentLabel = (value) => `${value.toFixed(1)}%`;
+const millisecondsLabel = (value) => value < 10 ? `${value.toFixed(1)} ms` : `${value.toFixed(0)} ms`;
+const bitRateLabel = (value) => {
+  const megabits = value * 8 / 1_000_000;
+  return megabits > 0 && megabits < 1 ? `${(megabits * 1000).toFixed(0)} kbps` : `${megabits.toFixed(1)} Mbps`;
+};
+const metricHistoryCards = {
+  performance: [
+    { title: "", unit: percentLabel, max: 100, series: [["cpu", "CPU"], ["mem", "Memoria"], ["disk", "Disco"]] }
+  ],
+  internet: [
+    { title: "Trafego da placa de rede", unit: bitRateLabel, series: [["rx", "Recebido"], ["tx", "Enviado"]] },
+    { title: "Latencia ate a internet", unit: millisecondsLabel, series: [["lat", "Latencia"]] },
+    { title: "Perda de pacotes ate a internet", unit: percentLabel, max: 100, series: [["loss", "Perda"]] }
+  ],
+  local: [
+    { title: "Tempo de resposta", unit: millisecondsLabel, series: [["gw", "Roteador"], ["dns", "DNS"]] },
+    { title: "Perda de pacotes ate o roteador", unit: percentLabel, max: 100, series: [["gwLoss", "Perda"]] },
+    { title: "Uso do link", unit: percentLabel, max: 100, series: [["link", "Uso"]] }
+  ],
+  temperature: [
+    { title: "", unit: (value) => `${value.toFixed(1)} C`, max: 100, limits: [[70, "atencao"], [85, "critica"]], hot: true, series: [["temp", "Temperatura"]] }
+  ],
+  firebird: [
+    { title: "", unit: percentLabel, max: 100, series: [["fbCpu", "CPU Firebird"], ["fbMem", "Memoria Firebird"]] }
+  ]
+};
+
+function chartClock(time, withDate = false) {
+  return new Date(time).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    ...(withDate ? { day: "2-digit", month: "2-digit" } : {}),
+    hour: "2-digit",
+    minute: "2-digit"
+  });
 }
 
-function networkSeriesValues(rows = [], keys = []) {
-  return rows.map((row) => {
-    const value = keys.map((key) => Number(row[key])).find(Number.isFinite);
-    return { value, label: row.label };
-  }).filter((point) => Number.isFinite(point.value));
-}
-
-function scaledMetricLinePath(points, width, height, padding, maxValue) {
-  const scale = Number(maxValue);
-  const normalized = points.map((point) => ({
-    ...point,
-    value: scale > 0 ? (Number(point.value) / scale) * 100 : 0
-  }));
-  return metricLinePath(normalized, width, height, padding);
-}
-
-function temperatureLineChart(values = [], current = null) {
-  let points = values.map((point) => typeof point === "number" ? { value: point, label: "sem horario" } : point);
-  if (!points.length && current !== null && Number.isFinite(Number(current))) {
-    points = [{ value: Number(current), label: "leitura atual" }, { value: Number(current), label: "leitura atual" }];
+// Horarios redondos dentro do periodo, no maximo `limit`; a partir de 1 dia, so a data.
+function chartTimeTicks(start, end, width) {
+  const minute = 60_000;
+  const limitFor = (value) => width / (value >= 1440 ? 50 : 85); // espaco para cada texto
+  const step = [10, 15, 30, 60, 120, 180, 240, 360, 720, 1440, 2880, 7200]
+    .find((value) => (end - start) / (value * minute) <= limitFor(value)) * minute || 10_080 * minute;
+  const zone = 3 * 60 * minute; // America/Sao_Paulo, UTC-3
+  const manyDays = chartClock(start, true).slice(0, 5) !== chartClock(end, true).slice(0, 5);
+  const ticks = [];
+  for (let time = Math.ceil((start - zone) / step) * step + zone; time <= end; time += step) {
+    const label = step >= 1440 * minute ? chartClock(time, true).slice(0, 5) : chartClock(time, manyDays);
+    ticks.push({ time, label });
   }
-  if (!points.length) {
-    return `<div class="metric-empty performance-empty">sem serie historica de temperatura</div>`;
-  }
+  return ticks;
+}
 
-  const width = 720;
-  const height = 220;
-  const padding = { top: 24, right: 22, bottom: 36, left: 42 };
-  const yTicks = [100, 75, 50, 25, 0];
-  const xTicks = [0, Math.floor((points.length - 1) / 2), points.length - 1].filter((value, index, array) => array.indexOf(value) === index);
-  const path = scaledMetricLinePath(points, width, height, padding, 100);
-  const summary = metricSummary(points);
+function niceChartMax(value) {
+  if (!(value > 0)) return 1;
+  const unit = 10 ** Math.floor(Math.log10(value));
+  return [1, 2, 4, 5, 10].map((factor) => factor * unit).find((candidate) => candidate >= value);
+}
+
+function durationLabel(minutes) {
+  if (minutes < 60) return `${Math.round(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} h${Math.round(minutes % 60) ? ` ${Math.round(minutes % 60)} min` : ""}`;
+}
+
+function metricHistoryChart(chart, data, width = 640, first = true) {
+  const step = data.stepMinutes * 60_000;
+  const series = chart.series.filter(([key]) => data.summary[key]);
+  const heading = chart.title ? `<h4>${escapeHtml(chart.title)}</h4>` : "";
+  if (!series.length) {
+    return `<div class="history-chart">${heading}<div class="metric-empty performance-empty">sem leituras neste periodo</div></div>`;
+  }
+  const slot = (key) => chart.series.findIndex(([item]) => item === key) + 1;
+  const tone = (key) => key === "temp" ? "temp" : `s${slot(key)}`;
+  const points = data.points;
+  const height = chart.title ? 170 : 230;
+  const padding = { top: 12, right: 14, bottom: 26, left: 62 };
+  const usableWidth = width - padding.left - padding.right;
+  const usableHeight = height - padding.top - padding.bottom;
+  const bottom = height - padding.bottom;
+  const start = points[0].t;
+  const end = points.at(-1).t + step;
+  const peakOf = (key) => data.summary[key][1];
+  const top = Math.max(chart.max || 0, niceChartMax(Math.max(...series.map(([key]) => peakOf(key)))));
+  const xOf = (time) => padding.left + (Math.max(start, Math.min(end, time)) - start) / (end - start) * usableWidth;
+  const yOf = (value) => bottom - Math.max(0, Math.min(top, value)) / top * usableHeight;
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((part) => part * top);
+
+  // Sem leitura: interrompe a linha em vez de ligar os pontos.
+  const runs = (key) => points.reduce((list, point) => {
+    const value = point.v[key];
+    if (!value) return list;
+    const last = list.at(-1)?.at(-1);
+    const next = { t: point.t, x: xOf(point.t + step / 2), average: yOf(value[0]), max: yOf(value[1]) };
+    if (last && point.t - last.t === step) list.at(-1).push(next);
+    else list.push([next]);
+    return list;
+  }, []);
+  const line = (run, field) => run.length === 1
+    ? `M ${(run[0].x - 1).toFixed(1)} ${run[0][field].toFixed(1)} h 2`
+    : run.map((point, index) => `${index ? "L" : "M"} ${point.x.toFixed(1)} ${point[field].toFixed(1)}`).join(" ");
+  const band = (run) => `${line(run, "max")} ${[...run].reverse().map((point) => `L ${point.x.toFixed(1)} ${point.average.toFixed(1)}`).join(" ")} Z`;
+  const readout = (point) => {
+    const rows = series.filter(([key]) => point.v[key]).map(([key, label]) => `${label} ${chart.unit(point.v[key][0])} (max. ${chart.unit(point.v[key][1])})`);
+    return `${chartClock(point.t, true)} - ${rows.join(" | ") || "sem leitura"}`;
+  };
 
   return `
-    <div class="performance-chart temperature-chart">
-      <div class="performance-legend">
-        <span><i class="temperature"></i>Temperatura</span>
+    <div class="history-chart">
+      <div class="history-chart-head">
+        ${heading}
+        ${series.length > 1 ? `<div class="performance-legend">${series.map(([key, label]) => `<span><i class="tone-${tone(key)}"></i>${escapeHtml(label)}</span>`).join("")}</div>` : ""}
       </div>
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Historico de temperatura do servidor">
-        ${yTicks.map((tick) => {
-          const y = padding.top + ((100 - tick) / 100) * (height - padding.top - padding.bottom);
-          return `<g class="chart-grid"><line x1="${padding.left}" y1="${y.toFixed(1)}" x2="${width - padding.right}" y2="${y.toFixed(1)}"></line><text x="${padding.left - 10}" y="${(y + 4).toFixed(1)}">${tick}C</text></g>`;
+      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(chart.title || series.map(([, label]) => label).join(", "))}">
+        ${yTicks.map((tick) => `<g class="chart-grid"><line x1="${padding.left}" y1="${yOf(tick).toFixed(1)}" x2="${width - padding.right}" y2="${yOf(tick).toFixed(1)}"></line><text x="${padding.left - 8}" y="${(yOf(tick) + 4).toFixed(1)}">${escapeHtml(chart.unit(tick).replace(/[.,]0(?=\D|$)/, ""))}</text></g>`).join("")}
+        ${chartTimeTicks(start, end, usableWidth).map(({ time, label }) => {
+          const x = xOf(time);
+          const anchor = x > width - 50 ? "end" : x < padding.left + 20 ? "start" : "middle";
+          return `<g class="chart-x"><line x1="${x.toFixed(1)}" y1="${padding.top}" x2="${x.toFixed(1)}" y2="${bottom}"></line><text x="${x.toFixed(1)}" y="${height - 8}" style="text-anchor:${anchor}">${escapeHtml(label)}</text></g>`;
         }).join("")}
-        ${xTicks.map((index) => {
-          const x = padding.left + (points.length === 1 ? 0 : (index / (points.length - 1)) * (width - padding.left - padding.right));
-          return `<g class="chart-x"><line x1="${x.toFixed(1)}" y1="${padding.top}" x2="${x.toFixed(1)}" y2="${height - padding.bottom}"></line><text x="${x.toFixed(1)}" y="${height - 12}">${escapeHtml(points[index]?.label || "")}</text></g>`;
+        ${(chart.limits || []).map(([value, label]) => `<g class="chart-limit"><line x1="${padding.left}" y1="${yOf(value).toFixed(1)}" x2="${width - padding.right}" y2="${yOf(value).toFixed(1)}"></line><text x="${padding.left + 6}" y="${(yOf(value) - 4).toFixed(1)}">${escapeHtml(`${label} ${chart.unit(value)}`)}</text></g>`).join("")}
+        ${series.map(([key]) => runs(key).map((run) => `${run.length > 1 ? `<path class="history-band tone-${tone(key)}" d="${band(run)}"></path>` : ""}<path class="history-line tone-${tone(key)}" d="${line(run, "average")}"></path>`).join("")).join("")}
+        ${series.filter(([key]) => peakOf(key) > 0).map(([key]) => `<circle class="history-peak tone-${tone(key)}" cx="${xOf(data.summary[key][2]).toFixed(1)}" cy="${yOf(peakOf(key)).toFixed(1)}" r="4.5"></circle>`).join("")}
+        ${points.map((point) => {
+          const x = xOf(point.t);
+          const center = xOf(point.t + step / 2).toFixed(1);
+          return `<g class="history-hit" data-chart-readout="${escapeHtml(readout(point))}"><rect x="${x.toFixed(1)}" y="0" width="${(xOf(point.t + step) - x).toFixed(2)}" height="${height}"></rect><line x1="${center}" y1="${padding.top}" x2="${center}" y2="${bottom}"></line></g>`;
         }).join("")}
-        ${path ? `<path class="chart-line temperature" d="${path}"></path>` : ""}
       </svg>
-    </div>
-    <div class="performance-stats">
-      <span>Atual <strong>${escapeHtml(`${summary.latest.value.toFixed(1)} C`)}</strong></span>
-      <span>Pico <strong>${escapeHtml(`${summary.peak.value.toFixed(1)} C`)}</strong></span>
-      <span>Amostras <strong>${escapeHtml(String(points.length))}</strong></span>
+      <p class="chart-readout">${first ? "Passe o mouse no grafico para ver cada horario" : ""}</p>
+      <div class="performance-stats">
+        ${series.map(([key, label]) => {
+          const [average, max, at] = data.summary[key];
+          const now = data.latest?.[key];
+          const caption = [now === undefined ? "" : `atual ${chart.unit(now)}`, `media ${chart.unit(average)}`].filter(Boolean).join(" | ");
+          return `<span>${escapeHtml(label)} - ${escapeHtml(caption)}<strong>Pico ${escapeHtml(chart.unit(max))}${max > 0 ? ` em ${escapeHtml(chartClock(at, true))}` : ""}</strong></span>`;
+        }).join("")}
+        ${chart.hot ? `<span>Tempo a partir de 70 C<strong>${escapeHtml(durationLabel(data.totals.hot))}</strong></span>` : ""}
+      </div>
     </div>
   `;
 }
 
-function performanceLineChart(cpuValues, memoryValues, diskValues = [], storage = {}) {
-  const cpuPoints = cpuValues.map((point) => typeof point === "number" ? { value: point, label: "sem horario" } : point);
-  const memoryPoints = memoryValues.map((point) => typeof point === "number" ? { value: point, label: "sem horario" } : point);
-  let diskPoints = diskValues.map((point) => typeof point === "number" ? { value: point, label: "sem horario" } : point);
-  const basePoints = [cpuPoints, memoryPoints, diskPoints].sort((a, b) => b.length - a.length)[0] || [];
-  if (!diskPoints.length && storage.percent !== null && Number.isFinite(Number(storage.percent))) {
-    const fallbackPoints = basePoints.length ? basePoints : [{ label: "leitura atual" }, { label: "leitura atual" }];
-    diskPoints = fallbackPoints.map((point) => ({ label: point.label || "leitura atual", value: Number(storage.percent) }));
+function metricHistoryNotes(kind, data, network = {}) {
+  const totals = data.totals;
+  const notes = [];
+  if (kind === "internet" || kind === "local") {
+    const elapsed = (Date.now() - data.points[0].t) / 60_000;
+    const missing = elapsed - totals.cov;
+    if (missing >= 20) notes.push(`Sem contato com a Central por cerca de ${durationLabel(missing)} no periodo. Uma queda de internet aparece como falha na linha, nao como perda de pacotes.`);
   }
-  const points = [cpuPoints, memoryPoints, diskPoints].sort((a, b) => b.length - a.length)[0] || [];
-  if (!cpuPoints.length && !memoryPoints.length && !diskPoints.length) {
-    return `<div class="metric-empty performance-empty">sem serie historica de CPU/memoria/disco</div>`;
+  if (kind === "internet") {
+    notes.push("O trafego soma internet e rede da loja, porque os dois passam pela mesma placa.");
+    if (totals.instant) notes.push("Parte do trafego veio de amostras de 1 segundo e serve so como estimativa. Atualize o TronSystem para a 0.1.159.");
   }
+  if (kind === "local") {
+    if (totals.gwSilent) notes.push("O roteador nao respondeu ao ping em parte das medicoes, com a internet funcionando. Elas nao contam como perda.");
+    if (totals.dnsFail) notes.push(`O DNS falhou em ${totals.dnsFail} de ${totals.n} medicoes.`);
+    const errors = data.summary.errs;
+    if (errors) notes.push(errors[1] > 0 ? `Pacotes com erro ou descartados na placa: media ${errors[0].toFixed(2)}/s, pico ${errors[1].toFixed(1)}/s em ${chartClock(errors[2], true)}.` : "Nenhum pacote com erro ou descartado na placa.");
+    const speed = Number(network.linkSpeedMbps);
+    notes.push([`Interface ${network.interface || "-"}`, speed > 0 ? `link de ${speed.toFixed(0)} Mbps` : "velocidade do link nao informada"].join(", ") + ".");
+  }
+  return notes;
+}
 
-  const width = 720;
-  const height = 260;
-  const padding = { top: 24, right: 22, bottom: 36, left: 42 };
-  const yTicks = [100, 75, 50, 25, 0];
-  const xTicks = points.length
-    ? [0, Math.floor((points.length - 1) / 2), points.length - 1].filter((value, index, array) => array.indexOf(value) === index)
-    : [];
-  const cpuPath = metricLinePath(cpuPoints, width, height, padding);
-  const memoryPath = metricLinePath(memoryPoints, width, height, padding);
-  const diskPath = metricLinePath(diskPoints, width, height, padding);
-  const memoryArea = metricAreaPath(memoryPoints, width, height, padding);
-  const cpu = cpuPoints.length ? metricSummary(cpuPoints) : null;
-  const memory = memoryPoints.length ? metricSummary(memoryPoints) : null;
-  const disk = diskPoints.length ? metricSummary(diskPoints) : null;
-
+function metricHistoryContent(kind, data, network, width) {
+  if (!data) return `<div class="metric-empty performance-empty">carregando historico...</div>`;
+  if (data.error) return `<div class="metric-empty performance-empty">historico indisponivel: ${escapeHtml(data.error)}</div>`;
+  if (!data.points.length) return `<div class="metric-empty performance-empty">sem historico ainda; comeca no proximo contato do servidor</div>`;
+  const spans = { "24h": 1, "7d": 7, "30d": 30 };
+  const partial = Date.now() - data.points[0].t < (spans[data.range] - 0.15) * 86_400_000;
+  const notes = metricHistoryNotes(kind, data, network);
   return `
-    <div class="performance-chart">
-      <div class="performance-legend">
-        <span><i class="cpu"></i>CPU</span>
-        <span><i class="memory"></i>Memoria</span>
-        <span><i class="disk"></i>Disco</span>
+    <p class="history-period">${escapeHtml(chartClock(data.points[0].t, true))} ate ${escapeHtml(chartClock(Date.now(), true))}${partial ? " - historico ainda sendo formado" : ""}. Linha: media; faixa clara: maxima; ponto: pico.</p>
+    ${metricHistoryCards[kind].map((chart, index) => metricHistoryChart(chart, data, width, index === 0)).join("")}
+    ${notes.length ? `<ul class="history-notes">${notes.map((note) => `<li>${escapeHtml(note)}</li>`).join("")}</ul>` : ""}
+  `;
+}
+
+function metricHistoryPanel(client, kind) {
+  const installationId = client?.installation?.installationId || "";
+  const id = client?.historyNode === "peer" ? `${installationId}#peer` : installationId;
+  if (!installationId) return `<div class="metric-empty performance-empty">sem servidor vinculado</div>`;
+  const latest = client?.metrics?.network?.latest;
+  const network = (Array.isArray(latest) ? latest[0] : latest) || {};
+  const link = { interface: network.interface, linkSpeedMbps: network.linkSpeedMbps };
+  queueMicrotask(() => {
+    paintMetricHistory(); // redesenha na largura real do card
+    loadMetricHistory(id);
+  });
+  return `
+    <div class="metric-history" data-metric-history="${kind}" data-installation="${escapeHtml(id)}" data-network="${escapeHtml(JSON.stringify(link))}">
+      <div class="history-ranges" role="group" aria-label="Periodo">
+        ${Object.entries(metricHistoryRanges).map(([range, label]) => `<button type="button" data-history-range="${range}" aria-pressed="${range === metricHistoryRange}">${label}</button>`).join("")}
       </div>
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Historico de CPU, memoria e disco">
-        <defs>
-          <linearGradient id="memory-area-gradient" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stop-color="#39c87a" stop-opacity="0.28" />
-            <stop offset="100%" stop-color="#39c87a" stop-opacity="0.04" />
-          </linearGradient>
-        </defs>
-        ${yTicks.map((tick) => {
-          const y = padding.top + ((100 - tick) / 100) * (height - padding.top - padding.bottom);
-          return `<g class="chart-grid"><line x1="${padding.left}" y1="${y.toFixed(1)}" x2="${width - padding.right}" y2="${y.toFixed(1)}"></line><text x="${padding.left - 10}" y="${(y + 4).toFixed(1)}">${tick}</text></g>`;
-        }).join("")}
-        ${xTicks.map((index) => {
-          const x = padding.left + (points.length === 1 ? 0 : (index / (points.length - 1)) * (width - padding.left - padding.right));
-          return `<g class="chart-x"><line x1="${x.toFixed(1)}" y1="${padding.top}" x2="${x.toFixed(1)}" y2="${height - padding.bottom}"></line><text x="${x.toFixed(1)}" y="${height - 12}">${escapeHtml(points[index]?.label || "")}</text></g>`;
-        }).join("")}
-        ${memoryArea ? `<path class="chart-area memory" d="${memoryArea}"></path>` : ""}
-        ${memoryPath ? `<path class="chart-line memory" d="${memoryPath}"></path>` : ""}
-        ${diskPath ? `<path class="chart-line disk" d="${diskPath}"></path>` : ""}
-        ${cpuPath ? `<path class="chart-line cpu" d="${cpuPath}"></path>` : ""}
-      </svg>
-    </div>
-    <div class="performance-stats">
-      <span>CPU atual <strong>${escapeHtml(cpu ? `${cpu.latest.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Pico CPU <strong>${escapeHtml(cpu ? `${cpu.peak.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Memoria atual <strong>${escapeHtml(memory ? `${memory.latest.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Pico memoria <strong>${escapeHtml(memory ? `${memory.peak.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Disco atual <strong>${escapeHtml(disk ? `${disk.latest.value.toFixed(1)}%` : storage.percent !== null ? `${storage.percent.toFixed(1)}%` : "-")}</strong></span>
-      <span>Pico disco <strong>${escapeHtml(disk ? `${disk.peak.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>HD/SSD total <strong>${escapeHtml(bytesLabel(storage.total))}</strong></span>
-      <span>Em uso <strong>${escapeHtml(storage.used !== null ? bytesLabel(storage.used) : storage.percent !== null ? `${storage.percent.toFixed(1)}%` : "-")}</strong></span>
-      <span>Livre <strong>${escapeHtml(bytesLabel(storage.free))}</strong></span>
+      <div class="history-body">${metricHistoryContent(kind, metricHistoryCache.get(`${id}|${metricHistoryRange}`)?.data, link)}</div>
     </div>
   `;
 }
 
-function networkLineChart(metrics = {}) {
-  const rows = networkMetricRows(metrics);
-  const downloadPoints = networkSeriesValues(rows, ["rxBytesPerSecond", "downloadBytesPerSecond", "rxBps", "downloadBps"]);
-  const uploadPoints = networkSeriesValues(rows, ["txBytesPerSecond", "uploadBytesPerSecond", "txBps", "uploadBps"]);
-  const latencyPoints = networkSeriesValues(rows, ["latencyMs", "pingMs", "rttMs"]);
-  const lossPoints = networkSeriesValues(rows, ["packetLossPercent", "lossPercent", "packetLoss"]);
-  const points = [downloadPoints, uploadPoints, latencyPoints, lossPoints].sort((a, b) => b.length - a.length)[0] || [];
-  if (!downloadPoints.length && !uploadPoints.length && !latencyPoints.length && !lossPoints.length) {
-    return `<div class="metric-empty performance-empty">sem serie historica de rede</div>`;
-  }
-
-  const width = 720;
-  const height = 260;
-  const padding = { top: 24, right: 22, bottom: 36, left: 42 };
-  const trafficMax = Math.max(1, ...downloadPoints.map((point) => point.value), ...uploadPoints.map((point) => point.value));
-  const latencyMax = Math.max(1, ...latencyPoints.map((point) => point.value));
-  const lossMax = Math.max(1, ...lossPoints.map((point) => point.value), 100);
-  const yTicks = [100, 75, 50, 25, 0];
-  const xTicks = points.length
-    ? [0, Math.floor((points.length - 1) / 2), points.length - 1].filter((value, index, array) => array.indexOf(value) === index)
-    : [];
-  const downloadPath = scaledMetricLinePath(downloadPoints, width, height, padding, trafficMax);
-  const uploadPath = scaledMetricLinePath(uploadPoints, width, height, padding, trafficMax);
-  const latencyPath = scaledMetricLinePath(latencyPoints, width, height, padding, latencyMax);
-  const lossPath = scaledMetricLinePath(lossPoints, width, height, padding, lossMax);
-  const download = downloadPoints.length ? metricSummary(downloadPoints) : null;
-  const upload = uploadPoints.length ? metricSummary(uploadPoints) : null;
-  const latency = latencyPoints.length ? metricSummary(latencyPoints) : null;
-  const loss = lossPoints.length ? metricSummary(lossPoints) : null;
-  const latest = rows[rows.length - 1] || {};
-  const reachability = [
-    latest.gatewayReachable === true ? "gateway ok" : latest.gatewayReachable === false ? "gateway falhou" : "",
-    latest.internetReachable === true ? "internet ok" : latest.internetReachable === false ? "internet falhou" : ""
-  ].filter(Boolean).join(" | ") || "-";
-
-  return `
-    <div class="performance-chart network-chart">
-      <div class="performance-legend">
-        <span><i class="download"></i>Download</span>
-        <span><i class="upload"></i>Upload</span>
-        <span><i class="latency"></i>Latencia</span>
-        <span><i class="loss"></i>Perda</span>
-      </div>
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Historico de desempenho da rede">
-        ${yTicks.map((tick) => {
-          const y = padding.top + ((100 - tick) / 100) * (height - padding.top - padding.bottom);
-          return `<g class="chart-grid"><line x1="${padding.left}" y1="${y.toFixed(1)}" x2="${width - padding.right}" y2="${y.toFixed(1)}"></line><text x="${padding.left - 10}" y="${(y + 4).toFixed(1)}">${tick}</text></g>`;
-        }).join("")}
-        ${xTicks.map((index) => {
-          const x = padding.left + (points.length === 1 ? 0 : (index / (points.length - 1)) * (width - padding.left - padding.right));
-          return `<g class="chart-x"><line x1="${x.toFixed(1)}" y1="${padding.top}" x2="${x.toFixed(1)}" y2="${height - padding.bottom}"></line><text x="${x.toFixed(1)}" y="${height - 12}">${escapeHtml(points[index]?.label || "")}</text></g>`;
-        }).join("")}
-        ${downloadPath ? `<path class="chart-line download" d="${downloadPath}"></path>` : ""}
-        ${uploadPath ? `<path class="chart-line upload" d="${uploadPath}"></path>` : ""}
-        ${latencyPath ? `<path class="chart-line latency" d="${latencyPath}"></path>` : ""}
-        ${lossPath ? `<path class="chart-line loss" d="${lossPath}"></path>` : ""}
-      </svg>
-    </div>
-    <div class="performance-stats">
-      <span>Download atual <strong>${escapeHtml(download ? bytesPerSecondLabel(download.latest.value) : "-")}</strong></span>
-      <span>Pico download <strong>${escapeHtml(download ? bytesPerSecondLabel(download.peak.value) : "-")}</strong></span>
-      <span>Upload atual <strong>${escapeHtml(upload ? bytesPerSecondLabel(upload.latest.value) : "-")}</strong></span>
-      <span>Pico upload <strong>${escapeHtml(upload ? bytesPerSecondLabel(upload.peak.value) : "-")}</strong></span>
-      <span>Latencia atual <strong>${escapeHtml(latency ? `${latency.latest.value.toFixed(0)} ms` : "-")}</strong></span>
-      <span>Pico latencia <strong>${escapeHtml(latency ? `${latency.peak.value.toFixed(0)} ms` : "-")}</strong></span>
-      <span>Perda atual <strong>${escapeHtml(loss ? `${loss.latest.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Interface <strong>${escapeHtml(latest.interface || latest.interfaceName || "-")}</strong></span>
-      <span>Alcance <strong>${escapeHtml(reachability)}</strong></span>
-    </div>
-  `;
+function paintMetricHistory() {
+  document.querySelectorAll("[data-metric-history]").forEach((panel) => {
+    const data = metricHistoryCache.get(`${panel.dataset.installation}|${metricHistoryRange}`)?.data;
+    const width = Math.max(300, Math.round(panel.clientWidth)) || 640;
+    panel.querySelector(".history-body").innerHTML = metricHistoryContent(panel.dataset.metricHistory, data, JSON.parse(panel.dataset.network), width);
+    panel.querySelectorAll("[data-history-range]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.historyRange === metricHistoryRange));
+    });
+  });
 }
 
-function localNetworkLineChart(metrics = {}) {
-  const rows = networkMetricRows(metrics);
-  const gatewayLatencyPoints = networkSeriesValues(rows, ["gatewayLatencyMs", "gatewayPingMs", "lanLatencyMs", "localLatencyMs"]);
-  const centralLatencyPoints = networkSeriesValues(rows, ["centralLatencyMs", "centralPingMs"]);
-  const dnsLatencyPoints = networkSeriesValues(rows, ["dnsLatencyMs", "dnsLookupMs", "dnsMs"]);
-  const localLossPoints = networkSeriesValues(rows, ["gatewayPacketLossPercent", "gatewayLossPercent", "lanPacketLossPercent", "localPacketLossPercent"]);
-  const utilizationPoints = networkSeriesValues(rows, ["linkUtilizationPercent", "interfaceUtilizationPercent"]);
-  const errorPoints = rows.map((row) => {
-    const rxErrors = Number(row.rxErrorsPerSecond ?? row.receiveErrorsPerSecond ?? row.rxErrorRate ?? 0);
-    const txErrors = Number(row.txErrorsPerSecond ?? row.transmitErrorsPerSecond ?? row.txErrorRate ?? 0);
-    const rxDropped = Number(row.rxDroppedPerSecond ?? row.receiveDroppedPerSecond ?? row.rxDropRate ?? 0);
-    const txDropped = Number(row.txDroppedPerSecond ?? row.transmitDroppedPerSecond ?? row.txDropRate ?? 0);
-    const value = [rxErrors, txErrors, rxDropped, txDropped].filter(Number.isFinite).reduce((total, item) => total + item, 0);
-    return { value, label: row.label };
-  }).filter((point) => Number.isFinite(point.value) && point.value > 0);
-  const points = [gatewayLatencyPoints, centralLatencyPoints, dnsLatencyPoints, localLossPoints, utilizationPoints, errorPoints].sort((a, b) => b.length - a.length)[0] || [];
-  if (!gatewayLatencyPoints.length && !centralLatencyPoints.length && !dnsLatencyPoints.length && !localLossPoints.length && !utilizationPoints.length && !errorPoints.length) {
-    return `<div class="metric-empty performance-empty">sem serie historica de rede local</div>`;
+async function loadMetricHistory(id) {
+  const range = metricHistoryRange;
+  const key = `${id}|${range}`;
+  const cached = metricHistoryCache.get(key);
+  if (cached && (cached.pending || Date.now() - cached.at < 60_000)) return;
+  metricHistoryCache.set(key, { ...cached, pending: true });
+  let data;
+  try {
+    const [installationId, node = ""] = id.split("#");
+    data = await api(`/api/metrics-history?installationId=${encodeURIComponent(installationId)}&range=${range}&node=${node}`);
+  } catch (error) {
+    data = cached?.data?.points ? cached.data : { error: error.message };
   }
+  metricHistoryCache.set(key, { data, at: Date.now(), pending: false });
+  paintMetricHistory();
+}
 
-  const width = 720;
-  const height = 260;
-  const padding = { top: 24, right: 22, bottom: 36, left: 42 };
-  const latencyMax = Math.max(1, ...gatewayLatencyPoints.map((point) => point.value), ...centralLatencyPoints.map((point) => point.value), ...dnsLatencyPoints.map((point) => point.value));
-  const lossMax = Math.max(1, ...localLossPoints.map((point) => point.value), 100);
-  const utilizationMax = Math.max(1, ...utilizationPoints.map((point) => point.value), 100);
-  const errorMax = Math.max(1, ...errorPoints.map((point) => point.value));
-  const yTicks = [100, 75, 50, 25, 0];
-  const xTicks = points.length
-    ? [0, Math.floor((points.length - 1) / 2), points.length - 1].filter((value, index, array) => array.indexOf(value) === index)
-    : [];
-  const gatewayPath = scaledMetricLinePath(gatewayLatencyPoints, width, height, padding, latencyMax);
-  const centralPath = scaledMetricLinePath(centralLatencyPoints, width, height, padding, latencyMax);
-  const dnsPath = scaledMetricLinePath(dnsLatencyPoints, width, height, padding, latencyMax);
-  const lossPath = scaledMetricLinePath(localLossPoints, width, height, padding, lossMax);
-  const utilizationPath = scaledMetricLinePath(utilizationPoints, width, height, padding, utilizationMax);
-  const errorPath = scaledMetricLinePath(errorPoints, width, height, padding, errorMax);
-  const gateway = gatewayLatencyPoints.length ? metricSummary(gatewayLatencyPoints) : null;
-  const central = centralLatencyPoints.length ? metricSummary(centralLatencyPoints) : null;
-  const dns = dnsLatencyPoints.length ? metricSummary(dnsLatencyPoints) : null;
-  const loss = localLossPoints.length ? metricSummary(localLossPoints) : null;
-  const utilization = utilizationPoints.length ? metricSummary(utilizationPoints) : null;
-  const errors = errorPoints.length ? metricSummary(errorPoints) : null;
-  const latest = rows[rows.length - 1] || {};
-
-  return `
-    <div class="performance-chart local-network-chart">
-      <div class="performance-legend">
-        <span><i class="gateway"></i>Gateway</span>
-        <span><i class="central"></i>Central</span>
-        <span><i class="dns"></i>DNS</span>
-        <span><i class="loss"></i>Perda</span>
-        <span><i class="utilization"></i>Uso link</span>
-        <span><i class="errors"></i>Erros</span>
-      </div>
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Historico de qualidade da rede local">
-        ${yTicks.map((tick) => {
-          const y = padding.top + ((100 - tick) / 100) * (height - padding.top - padding.bottom);
-          return `<g class="chart-grid"><line x1="${padding.left}" y1="${y.toFixed(1)}" x2="${width - padding.right}" y2="${y.toFixed(1)}"></line><text x="${padding.left - 10}" y="${(y + 4).toFixed(1)}">${tick}</text></g>`;
-        }).join("")}
-        ${xTicks.map((index) => {
-          const x = padding.left + (points.length === 1 ? 0 : (index / (points.length - 1)) * (width - padding.left - padding.right));
-          return `<g class="chart-x"><line x1="${x.toFixed(1)}" y1="${padding.top}" x2="${x.toFixed(1)}" y2="${height - padding.bottom}"></line><text x="${x.toFixed(1)}" y="${height - 12}">${escapeHtml(points[index]?.label || "")}</text></g>`;
-        }).join("")}
-        ${gatewayPath ? `<path class="chart-line gateway" d="${gatewayPath}"></path>` : ""}
-        ${centralPath ? `<path class="chart-line central" d="${centralPath}"></path>` : ""}
-        ${dnsPath ? `<path class="chart-line dns" d="${dnsPath}"></path>` : ""}
-        ${lossPath ? `<path class="chart-line loss" d="${lossPath}"></path>` : ""}
-        ${utilizationPath ? `<path class="chart-line utilization" d="${utilizationPath}"></path>` : ""}
-        ${errorPath ? `<path class="chart-line errors" d="${errorPath}"></path>` : ""}
-      </svg>
-    </div>
-    <div class="performance-stats">
-      <span>Gateway atual <strong>${escapeHtml(gateway ? `${gateway.latest.value.toFixed(0)} ms` : "-")}</strong></span>
-      <span>Pico gateway <strong>${escapeHtml(gateway ? `${gateway.peak.value.toFixed(0)} ms` : "-")}</strong></span>
-      <span>Central atual <strong>${escapeHtml(central ? `${central.latest.value.toFixed(0)} ms` : "-")}</strong></span>
-      <span>DNS atual <strong>${escapeHtml(dns ? `${dns.latest.value.toFixed(0)} ms` : "-")}</strong></span>
-      <span>Perda local <strong>${escapeHtml(loss ? `${loss.latest.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Uso do link <strong>${escapeHtml(utilization ? `${utilization.latest.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Erros/drops <strong>${escapeHtml(errors ? `${errors.latest.value.toFixed(1)}/s` : "-")}</strong></span>
-      <span>Velocidade link <strong>${escapeHtml(Number.isFinite(Number(latest.linkSpeedMbps)) ? `${Number(latest.linkSpeedMbps).toFixed(0)} Mbps` : "-")}</strong></span>
-      <span>Interface <strong>${escapeHtml(latest.interface || latest.interfaceName || "-")}</strong></span>
-    </div>
-  `;
+function setupMetricHistory() {
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-history-range]");
+    if (!button) return;
+    metricHistoryRange = button.dataset.historyRange;
+    paintMetricHistory();
+    new Set([...document.querySelectorAll("[data-metric-history]")].map((panel) => panel.dataset.installation)).forEach(loadMetricHistory);
+  });
+  document.addEventListener("pointerover", (event) => {
+    const hit = event.target.closest?.("[data-chart-readout]");
+    if (hit) hit.closest(".history-chart").querySelector(".chart-readout").textContent = hit.dataset.chartReadout;
+  });
 }
 
 function metricPercentLabel(value) {
@@ -3020,9 +2927,7 @@ function firebirdMetrics(metrics = {}) {
     memoryPercent: Number.isFinite(memoryPercent) ? memoryPercent : null,
     memoryUsageBytes,
     memoryLimitBytes,
-    uptimeSeconds: firebird.uptimeSeconds ?? null,
-    cpuSeries: metricPointsFromRows(series, ["cpuPercent", "cpu", "cpu_percent"]).slice(-48),
-    memorySeries: metricPointsFromRows(series, ["memoryPercent", "memPercent", "memory", "memory_percent"]).slice(-48)
+    uptimeSeconds: firebird.uptimeSeconds ?? null
   };
 }
 
@@ -3038,59 +2943,7 @@ function metricPointsFromRows(rows = [], keys = []) {
   }).filter((point) => Number.isFinite(point.value));
 }
 
-function firebirdPerformanceLineChart(cpuPoints = [], memoryPoints = []) {
-  if (!cpuPoints.length && !memoryPoints.length) {
-    return `<div class="metric-empty performance-empty">sem serie historica de CPU/memoria do Firebird</div>`;
-  }
-  const points = [cpuPoints, memoryPoints].sort((a, b) => b.length - a.length)[0] || [];
-  const width = 720;
-  const height = 230;
-  const padding = { top: 24, right: 22, bottom: 36, left: 42 };
-  const yTicks = [100, 75, 50, 25, 0];
-  const xTicks = points.length
-    ? [0, Math.floor((points.length - 1) / 2), points.length - 1].filter((value, index, array) => array.indexOf(value) === index)
-    : [];
-  const cpuPath = metricLinePath(cpuPoints, width, height, padding);
-  const memoryPath = metricLinePath(memoryPoints, width, height, padding);
-  const memoryArea = metricAreaPath(memoryPoints, width, height, padding);
-  const cpu = cpuPoints.length ? metricSummary(cpuPoints) : null;
-  const memory = memoryPoints.length ? metricSummary(memoryPoints) : null;
-  return `
-    <div class="performance-chart firebird-performance-chart">
-      <div class="performance-legend">
-        <span><i class="cpu"></i>CPU Firebird</span>
-        <span><i class="memory"></i>Memoria Firebird</span>
-      </div>
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Historico de CPU e memoria do Firebird">
-        <defs>
-          <linearGradient id="firebird-memory-area-gradient" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stop-color="#39c87a" stop-opacity="0.24" />
-            <stop offset="100%" stop-color="#39c87a" stop-opacity="0.03" />
-          </linearGradient>
-        </defs>
-        ${yTicks.map((tick) => {
-          const y = padding.top + ((100 - tick) / 100) * (height - padding.top - padding.bottom);
-          return `<g class="chart-grid"><line x1="${padding.left}" y1="${y.toFixed(1)}" x2="${width - padding.right}" y2="${y.toFixed(1)}"></line><text x="${padding.left - 10}" y="${(y + 4).toFixed(1)}">${tick}%</text></g>`;
-        }).join("")}
-        ${xTicks.map((index) => {
-          const x = padding.left + (points.length === 1 ? 0 : (index / (points.length - 1)) * (width - padding.left - padding.right));
-          return `<g class="chart-x"><line x1="${x.toFixed(1)}" y1="${padding.top}" x2="${x.toFixed(1)}" y2="${height - padding.bottom}"></line><text x="${x.toFixed(1)}" y="${height - 12}">${escapeHtml(points[index]?.label || "")}</text></g>`;
-        }).join("")}
-        ${memoryArea ? `<path class="chart-area firebird-memory" d="${memoryArea}"></path>` : ""}
-        ${memoryPath ? `<path class="chart-line memory" d="${memoryPath}"></path>` : ""}
-        ${cpuPath ? `<path class="chart-line cpu" d="${cpuPath}"></path>` : ""}
-      </svg>
-    </div>
-    <div class="performance-stats">
-      <span>CPU atual <strong>${escapeHtml(cpu ? `${cpu.latest.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Pico CPU <strong>${escapeHtml(cpu ? `${cpu.peak.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Memoria atual <strong>${escapeHtml(memory ? `${memory.latest.value.toFixed(1)}%` : "-")}</strong></span>
-      <span>Pico memoria <strong>${escapeHtml(memory ? `${memory.peak.value.toFixed(1)}%` : "-")}</strong></span>
-    </div>
-  `;
-}
-
-function firebirdMetricsPanel(metrics = {}) {
+function firebirdMetricsPanel(metrics = {}, client = null) {
   const firebird = firebirdMetrics(metrics);
   const memoryCaption = firebird.memoryUsageBytes || firebird.memoryLimitBytes
     ? `${bytesLabel(firebird.memoryUsageBytes)} de ${bytesLabel(firebird.memoryLimitBytes)}`
@@ -3110,7 +2963,7 @@ function firebirdMetricsPanel(metrics = {}) {
         ${detailMetric("CPU Firebird", metricPercentLabel(firebird.cpuPercent), firebird.cpuPercent >= 85 ? "warning" : "online", "processo Firebird")}
         ${detailMetric("Memoria Firebird", metricPercentLabel(firebird.memoryPercent), firebird.memoryPercent >= 90 ? "offline" : firebird.memoryPercent >= 80 ? "warning" : "online", memoryCaption)}
       </section>
-      ${firebirdPerformanceLineChart(firebird.cpuSeries, firebird.memorySeries)}
+      ${metricHistoryPanel(client, "firebird")}
     </article>
   `;
 }
@@ -3304,6 +3157,7 @@ function standbyClientView(client) {
     || "-";
   return {
     ...client,
+    historyNode: "peer",
     environment: "Standby HA",
     version,
     database: databaseVersion({ database: standby.database || {} }),
@@ -3333,6 +3187,7 @@ function dashboardNodeClientView(client, dashboard, fallback = {}) {
     || "-";
   return {
     ...client,
+    historyNode: "peer",
     environment: fallback.environment || client.environment,
     version,
     database: databaseVersion({ database: nodeDatabase }),
@@ -3362,9 +3217,6 @@ function renderHaNodeOperationalCards(nodeClient, options = {}) {
   const backupDiskTone = backupDisk === null ? "unknown" : backupDisk >= 90 ? "offline" : backupDisk >= 75 ? "warning" : "online";
   const drive = quotaGaugeValue(backups.quota);
   const driveTone = backups.quota?.ok === false ? "warning" : drive === null ? "unknown" : drive >= 90 ? "offline" : drive >= 75 ? "warning" : "online";
-  const cpuSeries = metricSeriesValues(metrics, ["cpuPercent", "cpu", "cpu_percent", "processorPercent"]);
-  const memorySeries = metricSeriesValues(metrics, ["memoryPercent", "memPercent", "memory", "memory_percent", "ramPercent"]);
-  const diskSeries = metricSeriesValues(metrics, ["diskUsedPercent", "diskPercent", "storagePercent", "disk", "disk_percent"]);
   const cpuModel = host.cpuModel || host.cpuName || host.processorName || "-";
   const cpuCores = host.cpuCores ?? host.processorCount ?? "-";
   const memoryTotal = host.memoryTotalBytes || host.ramTotalBytes || metrics.systemMetrics?.memoryTotalBytes || metrics.systemMetrics?.memory?.totalBytes;
@@ -3422,7 +3274,12 @@ function renderHaNodeOperationalCards(nodeClient, options = {}) {
               <span>desempenho e armazenamento do servidor</span>
             </div>
           </div>
-          ${performanceLineChart(cpuSeries, memorySeries, diskSeries, storage)}
+          ${metricHistoryPanel(nodeClient, "performance")}
+          <div class="performance-stats">
+            <span>HD/SSD total <strong>${escapeHtml(bytesLabel(storage.total))}</strong></span>
+            <span>Em uso <strong>${escapeHtml(storage.used !== null ? bytesLabel(storage.used) : "-")}</strong></span>
+            <span>Livre <strong>${escapeHtml(bytesLabel(storage.free))}</strong></span>
+          </div>
         </article>
       </div>
     </section>
@@ -3432,19 +3289,19 @@ function renderHaNodeOperationalCards(nodeClient, options = {}) {
         <div class="ops-panel-head">
           <div>
             <h3>Rede / Internet</h3>
-            <span>trafego, latencia e perda ate fora da loja</span>
+            <span>trafego da placa, latencia e perda ate fora da loja</span>
           </div>
         </div>
-        ${networkLineChart(metrics)}
+        ${metricHistoryPanel(nodeClient, "internet")}
       </article>
       <article class="ops-panel">
         <div class="ops-panel-head">
           <div>
             <h3>Rede local</h3>
-            <span>gateway, DNS, link e erros da interface</span>
+            <span>roteador, DNS, uso do link e erros da placa</span>
           </div>
         </div>
-        ${localNetworkLineChart(metrics)}
+        ${metricHistoryPanel(nodeClient, "local")}
       </article>
     </section>
 
@@ -3484,7 +3341,7 @@ function renderHaNodeOperationalCards(nodeClient, options = {}) {
     </section>
 
     <section class="ops-grid">
-      ${firebirdMetricsPanel(metrics)}
+      ${firebirdMetricsPanel(metrics, nodeClient)}
     </section>
   `;
 }
@@ -3737,9 +3594,6 @@ function renderClientDetail(client) {
   const openAlerts = currentAlerts.filter((alert) => alert.clientId === client.id && alert.status !== "resolved").length;
   const indexStatus = indexHealthStatus(client);
   const databaseSize = databaseSizeLabel(database);
-  const cpuSeries = metricSeriesValues(metrics, ["cpuPercent", "cpu", "cpu_percent", "processorPercent"]);
-  const memorySeries = metricSeriesValues(metrics, ["memoryPercent", "memPercent", "memory", "memory_percent", "ramPercent"]);
-  const diskSeries = metricSeriesValues(metrics, ["diskUsedPercent", "diskPercent", "storagePercent", "disk", "disk_percent"]);
   const cpuModel = host.cpuModel || host.cpuName || host.processorName || "-";
   const cpuCores = host.cpuCores ?? host.processorCount ?? "-";
   const memoryTotal = host.memoryTotalBytes || host.ramTotalBytes || metrics.systemMetrics?.memoryTotalBytes || metrics.systemMetrics?.memory?.totalBytes;
@@ -3847,7 +3701,12 @@ function renderClientDetail(client) {
               <span>desempenho e armazenamento do servidor</span>
             </div>
           </div>
-          ${performanceLineChart(cpuSeries, memorySeries, diskSeries, storage)}
+          ${metricHistoryPanel(client, "performance")}
+          <div class="performance-stats">
+            <span>HD/SSD total <strong>${escapeHtml(bytesLabel(storage.total))}</strong></span>
+            <span>Em uso <strong>${escapeHtml(storage.used !== null ? bytesLabel(storage.used) : "-")}</strong></span>
+            <span>Livre <strong>${escapeHtml(bytesLabel(storage.free))}</strong></span>
+          </div>
         </article>
 
         ${!hasHa && (client.cloudflare || (client.installation && platform !== "windows")) ? renderCloudflarePanel(client.cloudflare) : ""}
@@ -3859,19 +3718,19 @@ function renderClientDetail(client) {
         <div class="ops-panel-head">
           <div>
             <h3>Rede / Internet</h3>
-            <span>trafego, latencia e perda ate fora da loja</span>
+            <span>trafego da placa, latencia e perda ate fora da loja</span>
           </div>
         </div>
-        ${networkLineChart(metrics)}
+        ${metricHistoryPanel(client, "internet")}
       </article>
       <article class="ops-panel">
         <div class="ops-panel-head">
           <div>
             <h3>Rede local</h3>
-            <span>gateway, DNS, link e erros da interface</span>
+            <span>roteador, DNS, uso do link e erros da placa</span>
           </div>
         </div>
-        ${localNetworkLineChart(metrics)}
+        ${metricHistoryPanel(client, "local")}
       </article>
     </section>
 
@@ -3921,7 +3780,7 @@ function renderClientDetail(client) {
         ${renderDatabasesIndexAuditHistory(database)}
       </article>
 
-      ${firebirdMetricsPanel(metrics)}
+      ${firebirdMetricsPanel(metrics, client)}
     </section>
 
     <section class="ops-grid">

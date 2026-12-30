@@ -17,7 +17,7 @@ function context() {
     integerLabel: String, formatDateTime: String
   };
   for (const name of ['detailGauge', 'quotaGaugeCaption', 'detailItem', 'serverTimeCaption',
-    'databaseGrowthChart', 'performanceLineChart', 'networkLineChart', 'localNetworkLineChart',
+    'databaseGrowthChart', 'metricHistoryPanel',
     'detailTemperaturePanel', 'renderDatabaseSummary', 'renderFirebirdSessions', 'firebirdMetricsPanel']) {
     helpers[name] = () => `<div data-existing-panel="${name}"></div>`;
   }

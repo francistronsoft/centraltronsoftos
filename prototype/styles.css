@@ -1487,7 +1487,7 @@ tr.clickable-row:hover,
 .ops-chip {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  min-height: 16px;
   border-radius: 999px;
   padding: 0 12px;
   font-weight: 800;
@@ -1934,6 +1934,145 @@ tr.clickable-row:hover,
 
 .temperature-chart svg {
   min-height: 180px;
+}
+
+.metric-history,
+.history-body,
+.history-chart {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.history-body {
+  gap: 18px;
+}
+
+.history-ranges {
+  display: flex;
+  gap: 6px;
+}
+
+.history-ranges button {
+  border: 1px solid var(--ops-line);
+  border-radius: 6px;
+  padding: 6px 12px;
+  color: var(--ops-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.history-ranges button[aria-pressed="true"] {
+  border-color: var(--ops-text);
+  color: var(--ops-text);
+  background: var(--ops-panel-strong);
+}
+
+.history-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.history-chart-head h4 {
+  margin: 0;
+  color: var(--ops-text);
+  font-size: 13px;
+}
+
+.history-chart svg {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  background: var(--ops-chart);
+}
+
+.history-period,
+.chart-readout,
+.history-notes {
+  margin: 0;
+  color: var(--ops-muted);
+  font-size: 12px;
+}
+
+.chart-readout {
+  min-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-notes {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+}
+
+.client-detail {
+  --tone-s1: #2a78d6;
+  --tone-s2: #eb6834;
+  --tone-s3: #1baf7a;
+  --tone-temp: #e05252;
+}
+
+:root[data-theme="dark"] .client-detail {
+  --tone-s1: #3987e5;
+  --tone-s2: #d95926;
+  --tone-s3: #199e70;
+}
+
+.tone-s1 { --tone: var(--tone-s1); }
+.tone-s2 { --tone: var(--tone-s2); }
+.tone-s3 { --tone: var(--tone-s3); }
+.tone-temp { --tone: var(--tone-temp); }
+
+.performance-legend i[class^="tone-"] {
+  background: var(--tone);
+}
+
+.history-line {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.history-band {
+  fill: var(--tone);
+  opacity: 0.16;
+}
+
+.history-peak {
+  fill: var(--tone);
+  stroke: var(--ops-chart);
+  stroke-width: 2;
+}
+
+.chart-limit line {
+  stroke: var(--ops-muted);
+  stroke-dasharray: 4 4;
+}
+
+.chart-limit text {
+  fill: var(--ops-muted);
+  font-size: 11px;
+}
+
+.history-hit rect {
+  fill: transparent;
+}
+
+.history-hit line {
+  stroke: var(--ops-muted);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.history-hit:hover line {
+  opacity: 1;
 }
 
 .firebird-performance-chart svg {

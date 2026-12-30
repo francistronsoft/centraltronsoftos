@@ -5,7 +5,8 @@ import { spawn } from "node:child_process";
 import { basename, extname, join, normalize, resolve } from "node:path";
 import { pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { dbMutationActive, readDb, runDbMutation, storageInfo, writeDb } from "./storage.js";
+import { dbMutationActive, metricsHistory, readDb, runDbMutation, storageInfo, writeDb } from "./storage.js";
+import { historyRanges, metricSample, peerMetrics } from "./metrics-history.js";
 import { assertClientCanBeDeleted, rebindInstallation, resetTarget } from "./installation-policy.js";
 import { downloadStore } from "./downloads.js";
 
@@ -1539,7 +1540,7 @@ function latestNetworkMetricRow(payload = {}, metrics = {}) {
   const gatewayPacketLossPercent = source.gatewayPacketLossPercent ?? source.gatewayLossPercent ?? source.lanPacketLossPercent ?? source.localPacketLossPercent;
   const dnsLatencyMs = source.dnsLatencyMs ?? source.dnsLookupMs ?? source.dnsMs;
   const centralLatencyMs = source.centralLatencyMs ?? source.centralPingMs;
-  const jitterMs = source.jitterMs;
+  const jitterMs = source.jitterMs ?? undefined;
   const linkSpeedMbps = source.linkSpeedMbps ?? source.speedMbps ?? source.interfaceSpeedMbps;
   const linkUtilizationPercent = source.linkUtilizationPercent ?? source.interfaceUtilizationPercent;
   const rxErrorsPerSecond = source.rxErrorsPerSecond ?? source.receiveErrorsPerSecond ?? source.rxErrorRate;
@@ -1547,6 +1548,8 @@ function latestNetworkMetricRow(payload = {}, metrics = {}) {
   const rxDroppedPerSecond = source.rxDroppedPerSecond ?? source.receiveDroppedPerSecond ?? source.rxDropRate;
   const txDroppedPerSecond = source.txDroppedPerSecond ?? source.transmitDroppedPerSecond ?? source.txDropRate;
   const normalized = { collectedAt };
+  if (Number(source.sampleSeconds) > 0) normalized.sampleSeconds = Number(source.sampleSeconds);
+  if (typeof source.dnsOk === "boolean") normalized.dnsOk = source.dnsOk;
   const interfaceName = source.interface || source.interfaceName || source.nic || source.adapter;
   const target = source.target || source.probeTarget || source.host;
   if (interfaceName) normalized.interface = String(interfaceName).slice(0, 80);
@@ -1568,7 +1571,7 @@ function latestNetworkMetricRow(payload = {}, metrics = {}) {
   if (Number.isFinite(Number(txDroppedPerSecond))) normalized.txDroppedPerSecond = Number(txDroppedPerSecond);
   if (typeof source.gatewayReachable === "boolean") normalized.gatewayReachable = source.gatewayReachable;
   if (typeof source.internetReachable === "boolean") normalized.internetReachable = source.internetReachable;
-  return Object.keys(normalized).some((key) => key !== "collectedAt" && key !== "interface" && key !== "target")
+  return Object.keys(normalized).some((key) => !["collectedAt", "interface", "target", "sampleSeconds", "dnsOk"].includes(key))
     ? normalized
     : null;
 }
@@ -2752,7 +2755,15 @@ async function handleHeartbeat(request, response) {
   upsertHeartbeatAlerts(db, installation, payload.alerts);
 
   addEvent(db, "heartbeat", installation, payload);
+  const receivedMetrics = installation.metrics;
   await writeDb(db);
+  try {
+    await metricsHistory.record(installation.installationId, receivedMetrics);
+    const peer = peerMetrics(payload.cluster);
+    if (peer) await metricsHistory.record(`${installation.installationId}#peer`, peer);
+  } catch (error) {
+    console.error(`Historico de metricas nao gravado: ${error.message}`);
+  }
 
   sendJson(response, 200, {
     ok: true,
@@ -3091,6 +3102,21 @@ async function handleApi(request, response, pathname) {
 
   if (request.method === "GET" && pathname === "/api/clients") {
     sendJson(response, 200, scopedClients(db, user, resellerId).map((client) => publicClient(db, client)));
+    return;
+  }
+
+  if (request.method === "GET" && pathname === "/api/metrics-history") {
+    const query = new URL(request.url, "http://localhost").searchParams;
+    const range = query.get("range") || "7d";
+    if (!Object.hasOwn(historyRanges, range)) throw httpError(400, "Periodo invalido.");
+    const installation = scopedInstallations(db, user, resellerId).find((item) => item.installationId === query.get("installationId"));
+    if (!installation) throw httpError(404, "Ambiente nao encontrado.");
+    const peer = query.get("node") === "peer";
+    const metrics = (peer ? peerMetrics(installation.cluster) : installation.metrics) || {};
+    sendJson(response, 200, {
+      ...await metricsHistory.view(`${installation.installationId}${peer ? "#peer" : ""}`, range),
+      latest: metricSample(metrics)?.values || {}
+    });
     return;
   }
 

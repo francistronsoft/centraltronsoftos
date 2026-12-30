@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { createMetricsHistory } from "./metrics-history.js";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const dataDir = resolve(process.env.CENTRAL_DATA_DIR || join(rootDir, "data"));
@@ -360,6 +361,8 @@ export async function runDbMutation(operation, callback) {
 export function dbMutationActive() {
   return Boolean(mutationStorage.getStore());
 }
+
+export const metricsHistory = createMetricsHistory({ dataDir, pool: usePostgres() ? postgresPool : null });
 
 export function storageInfo() {
   return {
