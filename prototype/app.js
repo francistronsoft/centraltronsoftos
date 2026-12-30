@@ -32,6 +32,7 @@ let selectedClientId = "";
 let firebirdSessionFilter = "active";
 const expandedFirebirdEquipment = new Set();
 let clientHaNodeTab = "primary";
+let clientDetailTab = "summary";
 let previousDetailView = "clients";
 let lastDataRefreshAt = null;
 let dashboardRefreshTimer = null;
@@ -1691,19 +1692,17 @@ function renderEnvironments() {
       const documentValue = client.rawClient?.document || "-";
       const tokenNotice = tokenStateNotice(client.installation);
       const pairing = paired
-        ? `<span class="status online">Pareado</span>${tokenNotice ? ` <span class="status warning" title="${escapeHtml(tokenNotice.detail)}">${escapeHtml(tokenNotice.label)}</span>` : ""}<br><span class="muted-cell">${escapeHtml(client.installation?.installationId || "")}</span>`
+        ? `<span class="status online">Pareado</span>${tokenNotice ? ` <span class="status warning" title="${escapeHtml(tokenNotice.detail)}">${escapeHtml(tokenNotice.label)}</span>` : ""}<br><span class="muted-cell installation-code" title="${escapeHtml(client.installation?.installationId || "")}">${escapeHtml(client.installation?.installationId || "")}</span>`
         : `<span class="status unknown">Pendente</span>${client.pairingToken ? `<br>${renderTokenCopy(client.pairingToken)}` : ""}`;
       const version = client.installation?.tronsoftos?.version || "-";
       const database = paired ? databaseVersion(client.installation) : "-";
       const lastSeen = paired ? formatDateTime(client.lastSeenAt) : formatDateTime(client.pairingTokenInfo?.createdAt || client.rawClient?.createdAt);
       return `
         <tr class="clickable-row" data-client-detail="${escapeHtml(client.detailId)}">
-          <td>${escapeHtml(client.name)}<br><span class="muted-cell">${escapeHtml([client.city, client.state].filter(Boolean).join(" / ") || "-")}</span></td>
-          <td>${escapeHtml(documentValue)}</td>
-          <td>${escapeHtml(client.reseller)}</td>
+          <td>${escapeHtml(client.name)}<br><span class="muted-cell">${escapeHtml([[client.city, client.state].filter(Boolean).join(" / "), documentValue].filter((item) => item && item !== "-").join(" - ") || "-")}</span></td>
+          <td>${escapeHtml(client.reseller)}<br><span class="muted-cell">${escapeHtml(client.environment || "Ambiente principal")}</span></td>
           <td>${pairing}</td>
           <td><span class="index-pill ${supportsHa ? (hasHa ? "online" : "unknown") : "neutral"}">${supportsHa ? escapeHtml(haLabel) : "N/A"}</span></td>
-          <td>${escapeHtml(client.environment || "Ambiente principal")}</td>
           <td>${escapeHtml(version)}</td>
           <td><span class="status ${escapeHtml(status)}">${escapeHtml(status === "inactive" ? "Inativo" : (paired ? (statusLabels[status] || status) : "Pendente"))}</span></td>
           <td>${escapeHtml(database || "-")}</td>
@@ -1716,7 +1715,7 @@ function renderEnvironments() {
     })
     .join("") || `
       <tr>
-        <td colspan="11" class="empty-cell">Nenhum ambiente encontrado neste filtro.</td>
+        <td colspan="9" class="empty-cell">Nenhum ambiente encontrado neste filtro.</td>
       </tr>
     `;
 
@@ -1951,7 +1950,7 @@ function bytesLabel(value) {
 
 function databaseSizeLabel(database = {}) {
   if (database.fileSizeBytes) return bytesLabel(database.fileSizeBytes);
-  if (database.sizeMb) return `${database.sizeMb} MB`;
+  if (database.sizeMb) return bytesLabel(Number(database.sizeMb) * 1024 * 1024);
   return "-";
 }
 
@@ -2262,10 +2261,10 @@ function renderDatabaseTransactionHealth(databaseInfo = {}) {
               <span>${escapeHtml(databaseDisplayAlias(database) || "alias nao informado")}</span>
             </div>
             <div><span>Status</span><strong>${escapeHtml(transactionStatusLabel(info))}</strong><small>${escapeHtml(checkedAt ? formatDateTime(checkedAt) : "")}</small></div>
-            <div><span>Gap OIT/Next</span><strong>${escapeHtml(integerLabel(info.gap))}</strong><small>${escapeHtml(`aviso ${integerLabel(info.warningThreshold)} / critico ${integerLabel(info.criticalThreshold)}`)}</small></div>
-            <div><span>Oldest transaction</span><strong>${escapeHtml(integerLabel(info.oldestTransaction))}</strong><small>OIT</small></div>
-            <div><span>Oldest active</span><strong>${escapeHtml(integerLabel(info.oldestActive))}</strong><small>OAT</small></div>
-            <div><span>Next transaction</span><strong>${escapeHtml(integerLabel(info.nextTransaction))}</strong><small>${escapeHtml(`Sweep ${integerLabel(info.sweepInterval)}`)}</small></div>
+            <div><span>Gap de transacoes</span><strong>${escapeHtml(integerLabel(info.gap))}</strong><small>${escapeHtml(`aviso ${integerLabel(info.warningThreshold)} / critico ${integerLabel(info.criticalThreshold)}`)}</small></div>
+            <div><span>Mais antiga</span><strong>${escapeHtml(integerLabel(info.oldestTransaction))}</strong><small>OIT</small></div>
+            <div><span>Ativa mais antiga</span><strong>${escapeHtml(integerLabel(info.oldestActive))}</strong><small>OAT</small></div>
+            <div><span>Proxima transacao</span><strong>${escapeHtml(integerLabel(info.nextTransaction))}</strong><small>${escapeHtml(`Sweep ${integerLabel(info.sweepInterval)}`)}</small></div>
           </article>
         `;
       }).join("")}
@@ -2349,7 +2348,7 @@ function renderFirebirdSessions(databaseInfo = {}) {
     }));
   }));
   if (!rows.length) {
-    return `<p class="empty-note">Nenhuma sessao Firebird recebida ainda. A instalacao precisa enviar o historico de sessoes no proximo heartbeat.</p>`;
+    return `<p class="empty-note">Nenhuma sessao Firebird recebida ainda. A instalacao precisa enviar o historico de sessoes na proxima comunicacao.</p>`;
   }
   const counts = rows.reduce((acc, session) => {
     acc.active += Number(session.activeCount > 0);
@@ -2399,7 +2398,7 @@ function renderFirebirdSessions(databaseInfo = {}) {
           <div class="firebird-session-details">${session.members.map(renderFirebirdSessionDetails).join("")}</div>
           </details>
         `;
-      }).join("") : `<p class="empty-note">Nenhuma sessao ${escapeHtml(firebirdSessionFilterLabel(firebirdSessionFilter))} neste heartbeat.</p>`}
+      }).join("") : `<p class="empty-note">Nenhuma sessao ${escapeHtml(firebirdSessionFilterLabel(firebirdSessionFilter))} na ultima comunicacao.</p>`}
     </div>
   `;
 }
@@ -2447,7 +2446,7 @@ function renderDatabaseSummary(databaseInfo = {}, client = {}) {
       <div class="detail-grid compact">
         ${detailItem("Engine", database.engine || "Firebird")}
         ${detailItem("Firebird", database.version)}
-        ${detailItem("versao_banco", database.versaoBanco || database.versao_banco || database.schemaVersion || client.database)}
+        ${detailItem("Versao do banco", database.versaoBanco || database.versao_banco || database.schemaVersion || client.database)}
         ${detailItem("Tamanho", databaseSizeLabel(database))}
         ${detailItem("Indices", indexStatus.label)}
         ${detailItem("Detalhe indice", indexStatus.detail)}
@@ -2469,7 +2468,7 @@ function renderDatabaseSummary(databaseInfo = {}, client = {}) {
               <span>${escapeHtml(databaseDisplayAlias(database) || "alias nao informado")}</span>
             </div>
             <div>
-              <span>versao_banco</span>
+              <span>Versao do banco</span>
               <strong>${escapeHtml(database.versaoBanco || database.versao_banco || database.schemaVersion || database.version || "-")}</strong>
             </div>
             <div>
@@ -2935,13 +2934,10 @@ function metricHistoryContent(kind, data, network, width) {
   `;
 }
 
-function historyRangeBar() {
+function historyRangeButtons() {
   return `
-    <div class="history-toolbar">
-      <span>Periodo dos graficos</span>
-      <div class="history-ranges" role="group" aria-label="Periodo dos graficos">
-        ${Object.entries(metricHistoryRanges).map(([range, label]) => `<button type="button" data-history-range="${range}" aria-pressed="${range === metricHistoryRange}">${label}</button>`).join("")}
-      </div>
+    <div class="history-ranges" role="group" aria-label="Periodo dos graficos">
+      ${Object.entries(metricHistoryRanges).map(([range, label]) => `<button type="button" data-history-range="${range}" aria-pressed="${range === metricHistoryRange}">${label}</button>`).join("")}
     </div>
   `;
 }
@@ -3142,7 +3138,7 @@ function renderServiceInventory(services = {}, platform = "") {
   if (!hasInventory) {
     const message = platform === "windows"
       ? "O Agent Windows ainda nao informou containers WSL/Docker neste ambiente."
-      : "Nenhum inventario de containers recebido neste heartbeat.";
+      : "Nenhum inventario de containers recebido na ultima comunicacao.";
     const details = [
       services.platform ? `origem: ${services.platform}` : "",
       services.collectedAt ? `coleta: ${formatDateTime(services.collectedAt)}` : "",
@@ -3305,144 +3301,101 @@ function dashboardNodeClientView(client, dashboard, fallback = {}) {
   };
 }
 
-function renderHaNodeOperationalCards(nodeClient, options = {}) {
-  const titleSuffix = options.titleSuffix || "";
-  const database = nodeClient.databaseInfo || {};
-  const host = nodeClient.host || {};
-  const backups = nodeClient.backups || {};
-  const metrics = nodeClient.metrics || {};
-  const storage = storageInfo(nodeClient);
-  const disk = gaugeValue(nodeClient.diskPercent);
-  const diskTone = disk === null ? "unknown" : disk >= 90 ? "offline" : disk >= 75 ? "warning" : "online";
-  const backupDisk = gaugeValue(backups.disk?.percentUsed);
-  const backupDiskTone = backupDisk === null ? "unknown" : backupDisk >= 90 ? "offline" : backupDisk >= 75 ? "warning" : "online";
-  const drive = quotaGaugeValue(backups.quota);
-  const driveTone = backups.quota?.ok === false ? "warning" : drive === null ? "unknown" : drive >= 90 ? "offline" : drive >= 75 ? "warning" : "online";
-  const cpuModel = host.cpuModel || host.cpuName || host.processorName || "-";
-  const cpuCores = host.cpuCores || host.processorCount || "-";
-  const memoryTotal = host.memoryTotalBytes || host.ramTotalBytes || metrics.systemMetrics?.memoryTotalBytes || metrics.systemMetrics?.memory?.totalBytes;
-  const memoryTotalLabel = finiteNumber(memoryTotal) !== null ? bytesLabel(Number(memoryTotal)) : "-";
+function detailPanel(title, caption, body, { wide = false, className = "", chip = "" } = {}) {
   return `
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Saude do ambiente${escapeHtml(titleSuffix)}</h3>
-            <span>${escapeHtml(host.hostname || "hostname nao informado")} - ${escapeHtml(host.ip || "ip nao informado")}</span>
-          </div>
-          <span class="ops-chip version-chip">${escapeHtml(nodeClient.version)}</span>
+    <article class="ops-panel ${wide ? "ops-panel-wide" : ""} ${className}">
+      <div class="ops-panel-head">
+        <div>
+          <h3>${escapeHtml(title)}</h3>
+          ${caption ? `<span>${escapeHtml(caption)}</span>` : ""}
         </div>
-        <div class="gauge-grid">
-          ${detailGauge("Disco servidor", disk, diskTone, "uso geral informado")}
-          ${detailGauge("Disco backup", backupDisk, backupDiskTone, backups.backupDir || "diretorio de backup")}
-          ${detailGauge("Google Drive", drive, driveTone, quotaGaugeCaption(backups.quota, nodeClient.googleDrive || null))}
-        </div>
-      </article>
-    </section>
-
-    <section class="ops-grid ops-detail-main">
-      <div class="ops-stack">
-        <article class="ops-panel">
-          <div class="ops-panel-head"><h3>Servidor</h3></div>
-          <div class="detail-grid compact">
-            ${detailItem("Hostname", host.hostname)}
-            ${detailItem("IP", host.ip)}
-            ${detailItem("Hora servidor", serverTimeCaption(host))}
-            ${detailItem("Sistema", host.os)}
-            ${detailItem("CPU", cpuModel)}
-            ${detailItem("Nucleos", cpuCores)}
-            ${detailItem("Memoria RAM", memoryTotalLabel)}
-            ${detailItem("Uptime", metrics.hostUptimeSeconds ? `${Math.round(Number(metrics.hostUptimeSeconds) / 3600)} h` : "-")}
-          </div>
-        </article>
-
-        <article class="ops-panel">
-          <div class="ops-panel-head">
-            <div>
-              <h3>Crescimento do banco</h3>
-              <span>progressao por semana ou mes</span>
-            </div>
-          </div>
-          ${databaseGrowthChart(database)}
-        </article>
+        ${chip}
       </div>
+      ${body}
+    </article>
+  `;
+}
 
-      <div class="ops-stack">
-        <article class="ops-panel">
-          <div class="ops-panel-head">
-            <div>
-              <h3>CPU / Memoria / Disco</h3>
-              <span>desempenho e armazenamento do servidor</span>
-            </div>
-          </div>
-          ${metricHistoryPanel(nodeClient, "performance")}
+// Os mesmos cards servem ao servidor unico e a cada no do HA.
+function renderNodePanels(node, tab, { cloudflare = "" } = {}) {
+  const database = node.databaseInfo || {};
+  const host = node.host || {};
+  const backups = node.backups || {};
+  const metrics = node.metrics || {};
+  const usageTone = (percent) => percent === null ? "unknown" : percent >= 90 ? "offline" : percent >= 75 ? "warning" : "online";
+  const diskGauge = () => {
+    const disk = gaugeValue(node.diskPercent);
+    return detailGauge("Disco do servidor", disk, usageTone(disk), "uso geral informado");
+  };
+  const backupGauges = () => {
+    const disk = gaugeValue(backups.disk?.percentUsed);
+    const drive = quotaGaugeValue(backups.quota);
+    return detailGauge("Disco de backup", disk, usageTone(disk), backups.backupDir || "diretorio de backup")
+      + detailGauge("Google Drive", drive, backups.quota?.ok === false ? "warning" : usageTone(drive), quotaGaugeCaption(backups.quota, node.googleDrive || null));
+  };
+
+  if (tab === "performance") {
+    const storage = storageInfo(node);
+    return `
+      <section class="ops-grid">
+        ${detailPanel("CPU / Memoria / Disco", "desempenho e armazenamento do servidor", `
+          ${metricHistoryPanel(node, "performance")}
           <div class="performance-stats">
             <span>HD/SSD total <strong>${escapeHtml(bytesLabel(storage.total))}</strong></span>
-            <span>Em uso <strong>${escapeHtml(storage.used !== null ? bytesLabel(storage.used) : "-")}</strong></span>
+            <span>Em uso <strong>${escapeHtml(bytesLabel(storage.used))}</strong></span>
             <span>Livre <strong>${escapeHtml(bytesLabel(storage.free))}</strong></span>
-          </div>
-        </article>
-      </div>
-    </section>
-
+          </div>`, { wide: true })}
+        <div class="temperature-card-wrap ops-panel-wide">${detailTemperaturePanel(node)}</div>
+      </section>
+    `;
+  }
+  if (tab === "network") {
+    return `
+      <section class="ops-grid">
+        ${detailPanel("Rede / Internet", "trafego da placa, latencia e perda ate fora da loja", metricHistoryPanel(node, "internet"))}
+        ${detailPanel("Rede local", "roteador, DNS, uso do link e erros da placa", metricHistoryPanel(node, "local"))}
+      </section>
+    `;
+  }
+  if (tab === "firebird") {
+    return `
+      <section class="ops-grid">
+        ${detailPanel("Bancos Firebird", "", renderDatabaseSummary(database, node), { wide: true })}
+        ${detailPanel("Transacoes Firebird", "gap e limpeza (sweep) por banco", renderDatabaseTransactionHealth(database), { wide: true, className: "transaction-health-panel" })}
+        ${detailPanel("Sessoes Firebird", "computadores e programas conectados em cada banco", renderFirebirdSessions(database), { wide: true, className: "firebird-sessions-panel" })}
+        ${firebirdMetricsPanel(metrics, node)}
+        ${detailPanel("Crescimento do banco", "progressao por semana ou mes", databaseGrowthChart(database))}
+        ${detailPanel("Historico de indices", "mudancas detectadas pelo servidor", renderDatabasesIndexAuditHistory(database))}
+      </section>
+    `;
+  }
+  if (tab === "backups") {
+    return `
+      <section class="ops-grid">
+        ${detailPanel("Espaco para backups", "", `<div class="gauge-grid gauge-pair">${backupGauges()}</div>`, { wide: true })}
+        ${detailPanel("Backups recentes", backupPanelLabel(node, backups), `<div class="detail-list">${renderBackupFiles(backups.recentFiles, node)}</div>`, { wide: true })}
+      </section>
+    `;
+  }
+  const memoryTotal = host.memoryTotalBytes || host.ramTotalBytes || metrics.systemMetrics?.memoryTotalBytes || metrics.systemMetrics?.memory?.totalBytes;
+  return `
     <section class="ops-grid">
-      <article class="ops-panel">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Rede / Internet</h3>
-            <span>trafego da placa, latencia e perda ate fora da loja</span>
-          </div>
-        </div>
-        ${metricHistoryPanel(nodeClient, "internet")}
-      </article>
-      <article class="ops-panel">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Rede local</h3>
-            <span>roteador, DNS, uso do link e erros da placa</span>
-          </div>
-        </div>
-        ${metricHistoryPanel(nodeClient, "local")}
-      </article>
-    </section>
-
-    <section class="ops-grid">
-      <div class="temperature-card-wrap ops-panel-wide">${detailTemperaturePanel(nodeClient)}</div>
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide">
-        <div class="ops-panel-head"><h3>Bancos Firebird</h3></div>
-        ${renderDatabaseSummary(database, nodeClient)}
-      </article>
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide transaction-health-panel">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Transacoes Firebird</h3>
-            <span>OIT, OAT, Next, gap e sweep por banco</span>
-          </div>
-        </div>
-        ${renderDatabaseTransactionHealth(database)}
-      </article>
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide firebird-sessions-panel">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Sessoes Firebird</h3>
-            <span>sessao, IP, processo, PID e conexoes recentes por banco</span>
-          </div>
-        </div>
-        ${renderFirebirdSessions(database)}
-      </article>
-    </section>
-
-    <section class="ops-grid">
-      ${firebirdMetricsPanel(metrics, nodeClient)}
+      ${detailPanel("Saude do ambiente", `${host.hostname || "hostname nao informado"} - ${host.ip || "ip nao informado"}`,
+        `<div class="gauge-grid">${diskGauge()}${backupGauges()}</div>`,
+        { wide: true, chip: `<span class="ops-chip version-chip">${escapeHtml(node.version || "-")}</span>` })}
+      ${detailPanel("Servidor", "", `
+        <div class="detail-grid server-grid">
+          ${detailItem("Hostname", host.hostname)}
+          ${detailItem("IP", host.ip)}
+          ${detailItem("Hora do servidor", serverTimeCaption(host))}
+          ${detailItem("Ligado ha", metrics.hostUptimeSeconds ? `${Math.round(Number(metrics.hostUptimeSeconds) / 3600)} h` : "-")}
+          ${detailItem("Sistema", host.os)}
+          ${detailItem("CPU", host.cpuModel || host.cpuName || host.processorName || "-")}
+          ${detailItem("Nucleos", host.cpuCores || host.processorCount || "-")}
+          ${detailItem("Memoria RAM", bytesLabel(memoryTotal))}
+        </div>`, { wide: true })}
+      ${detailPanel("Servicos e containers", "TronComanda, Retaguarda Web, gerente e WSL/Docker", renderServiceInventory(node.services || {}, environmentPlatform(node)), { wide: !cloudflare })}
+      ${cloudflare}
     </section>
   `;
 }
@@ -3489,6 +3442,7 @@ function renderHaOperationalPanel(client) {
           ${detailMetric("Standby", standby.name, standby.ok ? "online" : "warning", standby.role ? haNodeRoleLabel(standby.role) : standby.error || standby.url || "status remoto")}
           ${detailMetric("Recovery", recovery.active ? recovery.node : "Nao", recoveryTone, recovery.detail)}
           ${detailMetric("Standby pronto", standbyReady, syncTone, `lag ${lag}`)}
+          ${detailMetric("Troca automatica", cluster.failover?.enabled === true ? "Ativa" : cluster.failover?.enabled === false ? "Manual" : "-", "neutral", "se o servidor ativo cair")}
           ${detailMetric("VIP", vip, cluster.vipStatus?.ok === true ? "online" : "warning", cluster.vipStatus?.reachable === true ? "respondendo" : "sem confirmacao")}
         </section>
       </article>
@@ -3562,13 +3516,13 @@ function renderStandbyGuide(client) {
         </div>
         <span class="ops-chip ${escapeHtml(standbyInfo.ok ? "online" : "warning")}">${escapeHtml(standbyInfo.ok ? "com leitura" : "com falha")}</span>
       </div>
-      <section class="ops-metrics compact-metrics">
-        ${detailMetric("Heartbeat standby", standby.collectedAt ? formatRelativeTime(standby.collectedAt) : "-", standbyInfo.ok ? "online" : "warning", standby.collectedAt ? formatDateTime(standby.collectedAt) : standbyInfo.error)}
+      ${clientDetailTab === "summary" ? `<section class="ops-metrics compact-metrics">
+        ${detailMetric("Ultima comunicacao", standby.collectedAt ? formatRelativeTime(standby.collectedAt) : "-", standbyInfo.ok ? "online" : "warning", standby.collectedAt ? formatDateTime(standby.collectedAt) : standbyInfo.error)}
         ${detailMetric("Papel", haNodeRoleLabel(standbyCluster.nodeRole || standbyInfo.role), String(standbyCluster.nodeRole || standbyInfo.role).toLowerCase() === "recovery" ? "warning" : "neutral", standbyCluster.activeNode ? `ativo ${standbyCluster.activeNode}` : "no standby")}
-        ${detailMetric("Banco", standbyClient.database, "neutral", "versao_banco standby")}
+        ${detailMetric("Banco", standbyClient.database, "neutral", "versao do banco")}
         ${detailMetric("Disco", disk === null ? "--" : `${disk}%`, diskTone, storage.free !== null ? `${bytesLabel(storage.free)} livres` : "armazenamento standby")}
-      </section>
-      ${renderHaNodeOperationalCards(standbyClient)}
+      </section>` : ""}
+      ${renderNodePanels(standbyClient, clientDetailTab)}
     </section>
   `;
 }
@@ -3624,13 +3578,13 @@ function renderPrimaryGuide(client) {
         </div>
         <span class="ops-chip online">com leitura</span>
       </div>
-      <section class="ops-metrics compact-metrics">
-        ${detailMetric("Heartbeat primary", primaryClient.lastSeenAt ? formatRelativeTime(primaryClient.lastSeenAt) : "-", "online", primaryClient.lastSeen)}
+      ${clientDetailTab === "summary" ? `<section class="ops-metrics compact-metrics">
+        ${detailMetric("Ultima comunicacao", primaryClient.lastSeenAt ? formatRelativeTime(primaryClient.lastSeenAt) : "-", "online", primaryClient.lastSeen)}
         ${detailMetric("Papel", haNodeRoleLabel(primaryCluster.nodeRole || "primary"), "neutral", primaryCluster.activeNode ? `ativo ${primaryCluster.activeNode}` : "no primary")}
-        ${detailMetric("Banco", primaryClient.database, "neutral", "versao_banco primary")}
+        ${detailMetric("Banco", primaryClient.database, "neutral", "versao do banco")}
         ${detailMetric("Disco", disk === null ? "--" : `${disk}%`, diskTone, storage.free !== null ? `${bytesLabel(storage.free)} livres` : "armazenamento primary")}
-      </section>
-      ${renderHaNodeOperationalCards(primaryClient)}
+      </section>` : ""}
+      ${renderNodePanels(primaryClient, clientDetailTab)}
     </section>
   `;
 }
@@ -3659,9 +3613,9 @@ function clientOpenAlerts(client) {
     || String(left.openedAt || "").localeCompare(String(right.openedAt || "")));
 }
 
-function renderClientAlerts(alerts) {
+function renderClientAlerts(alerts, limit = 8) {
   if (alerts.length === 0) return `<p class="client-alerts-clear">Nenhum alerta aberto neste cliente.</p>`;
-  const rows = alerts.slice(0, 8).map((alert) => {
+  const rows = alerts.slice(0, limit).map((alert) => {
     const database = alert.details?.databaseAlias
       || alert.details?.alias
       || alert.details?.databaseName
@@ -3680,7 +3634,7 @@ function renderClientAlerts(alerts) {
       <div class="ops-panel-head">
         <div>
           <h3>Precisa de atencao</h3>
-          <span>${alerts.length} ${alerts.length === 1 ? "alerta aberto" : "alertas abertos"}${alerts.length > 8 ? ", os 8 mais graves abaixo" : ""}</span>
+          <span>${alerts.length} ${alerts.length === 1 ? "alerta aberto" : "alertas abertos"}${alerts.length > limit ? `, os ${limit} mais graves abaixo` : ""}</span>
         </div>
       </div>
       <div class="detail-list">${rows}</div>
@@ -3688,252 +3642,96 @@ function renderClientAlerts(alerts) {
   `;
 }
 
+const clientDetailTabs = [
+  ["summary", "Resumo"],
+  ["performance", "Desempenho"],
+  ["network", "Rede"],
+  ["firebird", "Firebird"],
+  ["backups", "Backups"],
+  ["alerts", "Alertas"]
+];
+
+function renderClientDetailTabs(alertCount) {
+  return `
+    <div class="detail-tabs">
+      <nav aria-label="Secoes do ambiente">
+        ${clientDetailTabs.map(([key, label]) => `<button type="button" data-detail-tab="${key}" ${key === clientDetailTab ? 'aria-current="page"' : ""}>${label}${key === "alerts" && alertCount ? ` <span class="tab-count">${alertCount}</span>` : ""}</button>`).join("")}
+      </nav>
+      ${["performance", "network", "firebird"].includes(clientDetailTab) ? historyRangeButtons() : ""}
+    </div>
+  `;
+}
+
+function renderClientAlertHistory(client) {
+  const events = recentAlertEvents(currentAlerts.filter((alert) => alert.clientId === client.id), 50);
+  return detailPanel("Historico de alertas", "abertos e resolvidos, do mais recente ao mais antigo; repeticoes aparecem juntas", events.length
+    ? `<div class="event-log client-event-log">${events.map((event) => alertEventRow(event, false)).join("")}</div>`
+    : `<p class="empty-note">Nenhum alerta guardado deste cliente.</p>`);
+}
+
 function renderClientDetail(client) {
   const status = monitorStatus(client);
-  const statusTone = status === "offline" ? "offline" : status === "warning" ? "warning" : status === "online" ? "online" : "unknown";
-  const database = client.databaseInfo || {};
+  const statusTone = ["offline", "warning", "online"].includes(status) ? status : "unknown";
   const host = client.host || {};
-  const backups = client.backups || {};
-  const googleDrive = client.googleDrive || {};
-  const metrics = client.metrics || {};
   const cluster = client.cluster || {};
-  const services = client.services || {};
   const platform = environmentPlatform(client);
-  const supportsHa = platform !== "windows";
   const location = [client.city, client.state].filter(Boolean).join(" / ") || "-";
-  const disk = gaugeValue(client.diskPercent);
-  const diskTone = disk === null ? "unknown" : disk >= 90 ? "offline" : disk >= 75 ? "warning" : "online";
-  const backupDisk = gaugeValue(backups.disk?.percentUsed);
-  const backupDiskTone = backupDisk === null ? "unknown" : backupDisk >= 90 ? "offline" : backupDisk >= 75 ? "warning" : "online";
-  const drive = quotaGaugeValue(backups.quota);
-  const driveTone = backups.quota?.ok === false ? "warning" : drive === null ? "unknown" : drive >= 90 ? "offline" : drive >= 75 ? "warning" : "online";
-  const heartbeatAge = client.lastSeenAt ? formatRelativeTime(client.lastSeenAt) : "sem heartbeat";
   const openAlerts = clientOpenAlerts(client);
-  const indexStatus = indexHealthStatus(client);
-  const databaseSize = databaseSizeLabel(database);
-  const cpuModel = host.cpuModel || host.cpuName || host.processorName || "-";
-  const cpuCores = host.cpuCores || host.processorCount || "-";
-  const memoryTotal = host.memoryTotalBytes || host.ramTotalBytes || metrics.systemMetrics?.memoryTotalBytes || metrics.systemMetrics?.memory?.totalBytes;
-  const memoryTotalLabel = finiteNumber(memoryTotal) !== null ? bytesLabel(Number(memoryTotal)) : "-";
-  const storage = storageInfo(client);
   const serverClock = serverTimeStatus(host, client.lastSeenAt);
-  const hasHa = supportsHa && environmentHaStatus(client);
+  const hasHa = platform !== "windows" && environmentHaStatus(client);
   const showCloudflare = !hasHa && Boolean(client.cloudflare || (client.installation && platform !== "windows"));
   const activeNode = hasHa ? haActiveNodeName(cluster, host) : "";
   const recovery = hasHa ? haRecoveryInfo(cluster, host) : { active: false, node: "-", detail: "" };
   const activeHaNodeTab = hasHa && clientHaNodeTab === "standby" ? "standby" : "primary";
+  const tokenNotice = tokenStateNotice(client.installation);
+  const summary = clientDetailTab === "summary";
 
   document.querySelector("#client-detail-title").textContent = client.name;
   document.querySelector("#client-detail-subtitle").textContent = [client.reseller, location, client.environment].filter(Boolean).join(" - ");
   const statusBadge = document.querySelector("#client-detail-status");
   statusBadge.className = `status ${statusTone}`;
   statusBadge.textContent = statusLabels[status] || status;
+  const node = hasHa
+    ? `${renderHaNodeTabs(client, activeHaNodeTab)}
+      <section class="ha-node-panel">${activeHaNodeTab === "standby" ? renderStandbyGuide(client) : renderPrimaryGuide(client)}</section>`
+    : renderNodePanels(client, clientDetailTab, { cloudflare: showCloudflare ? renderCloudflarePanel(client.cloudflare) : "" });
   document.querySelector("#client-detail-content").innerHTML = `
-    ${tokenStateNotice(client.installation) ? `<p class="token-notice"><strong>${escapeHtml(tokenStateNotice(client.installation).label)}.</strong> ${escapeHtml(tokenStateNotice(client.installation).detail)}</p>` : ""}
+    ${tokenNotice ? `<p class="token-notice"><strong>${escapeHtml(tokenNotice.label)}.</strong> ${escapeHtml(tokenNotice.detail)}</p>` : ""}
 
     <section class="ops-metrics">
-      ${detailMetric("Heartbeat", heartbeatAge, statusTone, client.lastSeen)}
-      ${detailMetric("Hora servidor", serverClock.label, serverClock.tone, serverClock.caption)}
+      ${detailMetric("Ultima comunicacao", client.lastSeenAt ? formatRelativeTime(client.lastSeenAt) : "nunca", statusTone, client.lastSeen)}
+      ${detailMetric("Hora do servidor", serverClock.label, serverClock.tone, serverClock.caption)}
       ${detailMetric("Alertas abertos", openAlerts.length, openAlerts[0]?.severity === "critical" ? "offline" : openAlerts.length ? "warning" : "online", openAlerts[0] ? `o mais grave ${formatRelativeTime(openAlerts[0].openedAt)}` : "nenhum")}
-      ${detailMetric("Banco", client.database, "neutral", "versao_banco")}
+      ${detailMetric("Versao do banco", client.database, "neutral", "versao informada pelo sistema")}
       ${detailMetric("Backup", client.backup.label, client.backup.tone, client.backup.detail)}
       ${hasHa ? detailMetric("No ativo HA", activeNode || "-", activeNode ? "online" : "warning", recovery.active ? `recovery em ${recovery.node}` : "cluster ativo") : ""}
     </section>
 
-    ${renderClientAlerts(openAlerts)}
+    ${renderClientDetailTabs(openAlerts.length)}
 
-    ${renderHaOperationalPanel(client)}
-
-    ${hasHa ? `<section class="ops-grid">${renderCloudflarePanel(client.cloudflare, true)}</section>` : ""}
-
-    ${historyRangeBar()}
-
-    ${renderHaNodeTabs(client, activeHaNodeTab)}
-
-    <section class="ha-node-panel" data-ha-node-panel="primary" ${hasHa && activeHaNodeTab !== "primary" ? "hidden" : ""}>
-    ${hasHa ? renderPrimaryGuide(client) : ""}
-    <div class="ops-sections" ${hasHa ? "hidden" : ""}>
-
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Saude do ambiente</h3>
-            <span>${escapeHtml(host.hostname || "hostname nao informado")} - ${escapeHtml(host.ip || "ip nao informado")}</span>
-          </div>
-          <span class="ops-chip version-chip">${escapeHtml(client.version)}</span>
-        </div>
-        <div class="gauge-grid">
-          ${detailGauge("Disco servidor", disk, diskTone, "uso geral informado")}
-          ${detailGauge("Disco backup", backupDisk, backupDiskTone, backups.backupDir || "diretorio de backup")}
-          ${detailGauge("Google Drive", drive, driveTone, quotaGaugeCaption(backups.quota, googleDrive))}
-        </div>
-      </article>
-    </section>
-
-    <section class="ops-grid ops-detail-main">
-      <div class="ops-stack">
-        <article class="ops-panel">
-          <div class="ops-panel-head"><h3>Servidor</h3></div>
-          <div class="detail-grid compact">
-            ${detailItem("Hostname", host.hostname)}
-            ${detailItem("IP", host.ip)}
-            ${detailItem("Hora servidor", serverTimeCaption(host))}
-            ${detailItem("Sistema", host.os)}
-            ${detailItem("CPU", cpuModel)}
-            ${detailItem("Nucleos", cpuCores)}
-            ${detailItem("Memoria RAM", memoryTotalLabel)}
-            ${detailItem("Uptime", metrics.hostUptimeSeconds ? `${Math.round(Number(metrics.hostUptimeSeconds) / 3600)} h` : "-")}
-          </div>
-        </article>
-
-        <article class="ops-panel">
-          <div class="ops-panel-head">
-            <div>
-              <h3>Crescimento do banco</h3>
-              <span>progressao por semana ou mes</span>
-            </div>
-          </div>
-          ${databaseGrowthChart(database)}
-        </article>
-      </div>
-
-      <div class="ops-stack">
-        <article class="ops-panel">
-          <div class="ops-panel-head">
-            <div>
-              <h3>CPU / Memoria / Disco</h3>
-              <span>desempenho e armazenamento do servidor</span>
-            </div>
-          </div>
-          ${metricHistoryPanel(client, "performance")}
-          <div class="performance-stats">
-            <span>HD/SSD total <strong>${escapeHtml(bytesLabel(storage.total))}</strong></span>
-            <span>Em uso <strong>${escapeHtml(storage.used !== null ? bytesLabel(storage.used) : "-")}</strong></span>
-            <span>Livre <strong>${escapeHtml(bytesLabel(storage.free))}</strong></span>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel ${showCloudflare ? "" : "ops-panel-wide"}">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Servicos e containers</h3>
-            <span>TronComanda, Retaguarda Web, gerente e WSL/Docker</span>
-          </div>
-        </div>
-        ${renderServiceInventory(services, platform)}
-      </article>
-      ${showCloudflare ? renderCloudflarePanel(client.cloudflare) : ""}
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Rede / Internet</h3>
-            <span>trafego da placa, latencia e perda ate fora da loja</span>
-          </div>
-        </div>
-        ${metricHistoryPanel(client, "internet")}
-      </article>
-      <article class="ops-panel">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Rede local</h3>
-            <span>roteador, DNS, uso do link e erros da placa</span>
-          </div>
-        </div>
-        ${metricHistoryPanel(client, "local")}
-      </article>
-    </section>
-
-    <section class="ops-grid">
-      <div class="temperature-card-wrap ops-panel-wide">${detailTemperaturePanel(client)}</div>
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide">
-        <div class="ops-panel-head"><h3>Bancos Firebird</h3></div>
-        ${renderDatabaseSummary(database, client)}
-      </article>
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide transaction-health-panel">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Transacoes Firebird</h3>
-            <span>OIT, OAT, Next, gap e sweep por banco</span>
-          </div>
-        </div>
-        ${renderDatabaseTransactionHealth(database)}
-      </article>
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide firebird-sessions-panel">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Sessoes Firebird</h3>
-            <span>sessao, IP, processo, PID e conexoes recentes por banco</span>
-          </div>
-        </div>
-        ${renderFirebirdSessions(database)}
-      </article>
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel ops-panel-wide">
-        <div class="ops-panel-head">
-          <div>
-            <h3>Historico de indices</h3>
-            <span>mudancas detectadas pelo agente</span>
-          </div>
-        </div>
-        ${renderDatabasesIndexAuditHistory(database)}
-      </article>
-
-      ${firebirdMetricsPanel(metrics, client)}
-    </section>
-
-    <section class="ops-grid">
-      <article class="ops-panel">
-        <div class="ops-panel-head"><h3>Backups recentes</h3><span>${escapeHtml(backupPanelLabel(client, backups))}</span></div>
-        <div class="detail-list">${renderBackupFiles(backups.recentFiles, client)}</div>
-      </article>
-
-      <article class="ops-panel">
-        <div class="ops-panel-head"><h3>HA / Standby</h3><span>${supportsHa ? "alta disponibilidade" : "nao aplicavel ao Agent Windows"}</span></div>
-        ${supportsHa ? `
-          <div class="detail-grid compact">
-            ${detailItem("Modo", cluster.mode)}
-            ${detailItem("No local", haNodeName(cluster, host))}
-            ${detailItem("Papel local", haNodeRoleLabel(cluster.identity?.nodeRole || cluster.nodeRole))}
-            ${detailItem("No ativo", activeNode || "-")}
-            ${detailItem("Recovery", recovery.active ? recovery.node : "Nao")}
-            ${detailItem("Standby pronto", cluster.sync?.standbyReady === true ? "Sim" : cluster.sync?.standbyReady === false ? "Nao" : "-")}
-            ${detailItem("Lag standby", cluster.sync?.standbyLagMinutes !== undefined ? `${cluster.sync.standbyLagMinutes} min` : "-")}
-            ${detailItem("Failover", cluster.failover?.enabled === true ? "Ativo" : cluster.failover?.enabled === false ? "Manual/desativado" : "-")}
-            ${detailItem("VIP", cluster.vipStatus?.ip || cluster.vip || "-")}
-          </div>
-        ` : `<p class="empty-note">HA / standby e validacao local sao recursos do TronSoftOS em Linux.</p>`}
-      </article>
-    </section>
-
-    </div>
-    </section>
-
-    ${hasHa ? `<section class="ha-node-panel" data-ha-node-panel="standby" ${activeHaNodeTab !== "standby" ? "hidden" : ""}>${renderStandbyGuide(client)}</section>` : ""}
+    ${summary ? renderClientAlerts(openAlerts, 3) : ""}
+    ${summary ? renderHaOperationalPanel(client) : ""}
+    ${summary && hasHa ? `<section class="ops-grid">${renderCloudflarePanel(client.cloudflare, true)}</section>` : ""}
+    ${clientDetailTab === "alerts" ? `${renderClientAlerts(openAlerts, 50)}${renderClientAlertHistory(client)}` : node}
   `;
   attachHaNodeTabs(client);
+  const tabList = document.querySelector(".detail-tabs nav");
+  tabList.scrollLeft = tabList.querySelector("[aria-current]").offsetLeft - 60; // no celular a lista rola de lado
+  document.querySelectorAll("[data-detail-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      clientDetailTab = button.dataset.detailTab;
+      renderClientDetail(client);
+      const tabs = document.querySelector(".detail-tabs");
+      if (tabs.getBoundingClientRect().top <= 0) tabs.previousElementSibling.scrollIntoView({ block: "end" });
+      tabs.querySelector('[aria-current="page"]').focus({ preventScroll: true });
+    });
+  });
 }
 
 function openClientDetail(clientId, fromView = activeView) {
   const client = currentClients.find((item) => item.detailId === clientId || item.id === clientId);
   if (!client) return;
+  if (selectedClientId !== clientId) clientDetailTab = "summary";
   selectedClientId = clientId;
   previousDetailView = fromView === "client-detail" ? "clients" : fromView;
   renderClientDetail(client);
@@ -4359,6 +4157,24 @@ function recentAlertEvents(alerts, limit = 30) {
   return [...groups.values()].slice(0, limit);
 }
 
+function alertEventRow(event, link = true) {
+  const severity = { critical: ["critical", "Critico"], warning: ["warning", "Atencao"] };
+  const { alert } = event;
+  const context = link ? alertContext(alert) : {};
+  const [tone, label] = event.kind === "resolved" ? ["resolved", "Resolvido"] : severity[alert.severity] || ["info", "Informativo"];
+  const title = String(alert.title || alert.code || "Evento");
+  const detail = String(alert.message || "").trim();
+  return `
+    <article class="event-row ${context.detailId ? "clickable-row" : ""}" ${context.detailId ? `data-event-client-detail="${escapeHtml(context.detailId)}"` : ""}>
+      <time datetime="${escapeHtml(event.occurredAt)}" title="${escapeHtml(formatRelativeTime(event.occurredAt))}">${escapeHtml(formatDateTime(event.occurredAt))}</time>
+      <span class="event-tag ${tone}">${label}</span>
+      ${link ? `<strong title="${escapeHtml(context.clientName)}">${escapeHtml(context.clientName)}</strong>` : ""}
+      <span class="event-text" title="${escapeHtml([title, detail].filter(Boolean).join(" - "))}">${escapeHtml(title)}${detail && detail !== title ? ` <small>${escapeHtml(detail)}</small>` : ""}</span>
+      <span class="event-count">${event.count > 1 ? `${event.count} vezes` : ""}</span>
+    </article>
+  `;
+}
+
 function renderAuthEvents() {
   const list = document.querySelector("#auth-events");
   if (!list) return;
@@ -4366,23 +4182,7 @@ function renderAuthEvents() {
     list.innerHTML = `<p class="empty-note">Nenhum evento recente no escopo atual.</p>`;
     return;
   }
-  const severity = { critical: ["critical", "Critico"], warning: ["warning", "Atencao"] };
-  list.innerHTML = currentAuthEvents.map((event) => {
-    const { alert } = event;
-    const context = alertContext(alert);
-    const [tone, label] = event.kind === "resolved" ? ["resolved", "Resolvido"] : severity[alert.severity] || ["info", "Informativo"];
-    const title = String(alert.title || alert.code || "Evento");
-    const detail = String(alert.message || "").trim();
-    return `
-      <article class="event-row ${context.detailId ? "clickable-row" : ""}" ${context.detailId ? `data-event-client-detail="${escapeHtml(context.detailId)}"` : ""}>
-        <time datetime="${escapeHtml(event.occurredAt)}" title="${escapeHtml(formatRelativeTime(event.occurredAt))}">${escapeHtml(formatDateTime(event.occurredAt))}</time>
-        <span class="event-tag ${tone}">${label}</span>
-        <strong title="${escapeHtml(context.clientName)}">${escapeHtml(context.clientName)}</strong>
-        <span class="event-text" title="${escapeHtml([title, detail].filter(Boolean).join(" - "))}">${escapeHtml(title)}${detail && detail !== title ? ` <small>${escapeHtml(detail)}</small>` : ""}</span>
-        <span class="event-count">${event.count > 1 ? `${event.count} vezes` : ""}</span>
-      </article>
-    `;
-  }).join("");
+  list.innerHTML = currentAuthEvents.map((event) => alertEventRow(event)).join("");
   list.querySelectorAll("[data-event-client-detail]").forEach((row) => {
     row.addEventListener("click", () => openClientDetail(row.dataset.eventClientDetail, "dashboard"));
   });
@@ -4896,3 +4696,6 @@ setupCityOptions();
 updateUserRoleFields();
 startDashboardAutoRefresh();
 loadSession();
+
+const loadedCentralVersion = document.querySelector('script[src*="app.js?v="]')?.src.split("v=")[1];
+if (loadedCentralVersion) document.querySelector("#central-version").textContent = `Versao ${loadedCentralVersion}`;

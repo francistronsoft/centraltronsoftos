@@ -3504,14 +3504,7 @@ tr:last-child td {
   gap: 12px;
 }
 
-.ops-sections {
-  display: grid;
-  gap: 18px;
-}
 
-.ops-sections[hidden] {
-  display: none;
-}
 
 .client-alerts-clear {
   margin: 0;
@@ -3524,24 +3517,110 @@ tr:last-child td {
   font-size: 14px;
 }
 
-.history-toolbar {
+
+.ops-panel-head .ops-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.detail-tabs {
   position: sticky;
   z-index: 5;
   top: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
+  justify-content: space-between;
+  gap: 8px 16px;
   border: 1px solid var(--ops-line);
   border-radius: 6px;
-  padding: 8px 14px;
-  color: var(--ops-muted);
+  padding: 6px 10px;
   background: var(--ops-panel);
-  font-size: 13px;
-  font-weight: 700;
 }
 
-.ops-panel-head .ops-chip {
+.detail-tabs nav {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.detail-tabs nav button {
   flex: 0 0 auto;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 9px 12px 7px;
+  color: var(--ops-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.detail-tabs nav button[aria-current="page"] {
+  border-bottom-color: var(--brand);
+  color: var(--ops-text);
+}
+
+.tab-count {
+  margin-left: 4px;
+  border-radius: 999px;
+  padding: 1px 7px;
+  color: #fff;
+  background: #b3403f;
+  font-size: 12px;
+}
+
+.gauge-grid.gauge-pair {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.detail-grid.server-grid {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+
+.client-event-log .event-row {
+  grid-template-columns: 150px 96px minmax(0, 1fr) auto;
+}
+
+.environments-list th,
+.environments-list td {
+  padding: 12px 10px;
+  white-space: normal;
+}
+
+.environments-list .status,
+.environments-list .index-pill {
   white-space: nowrap;
+}
+
+.installation-code {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.central-version {
+  margin: 24px 12px 0;
+  color: #aeb8c2;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .client-event-log .event-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+.client-detail,
+.ha-node-panel,
+.standby-guide-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.detail-tabs nav {
+  max-width: 100%;
 }

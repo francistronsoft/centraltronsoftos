@@ -6,7 +6,7 @@
     <title>Central TronSystem</title>
     <link rel="icon" href="favicon.svg?v=central-c" type="image/svg+xml">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <link rel="stylesheet" href="styles.css?v=0.1.25">
+    <link rel="stylesheet" href="styles.css?v=0.1.26">
   </head>
   <body>
     <main id="login-view" class="login-view">
@@ -51,6 +51,7 @@
           <button class="nav-item" type="button" data-view-target="downloads">Downloads</button>
           <button class="nav-item" type="button" data-view-target="maintenance">Manutencao</button>
         </nav>
+        <p id="central-version" class="central-version"></p>
       </aside>
 
       <main class="app">
@@ -313,15 +314,13 @@
               </div>
             </div>
             <div class="table-wrap">
-              <table>
+              <table class="environments-list">
                 <thead>
                   <tr>
                     <th>Cliente</th>
-                    <th>CNPJ / Documento</th>
-                    <th>Revenda</th>
+                    <th>Revenda / Ambiente</th>
                     <th>Pareamento</th>
                     <th>HA</th>
-                    <th>Ambiente</th>
                     <th>Versão</th>
                     <th>Status</th>
                     <th>Banco</th>
@@ -485,6 +484,6 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="firebird-session-view.js?v=20260930-session-equipment"></script>
-    <script src="app.js?v=0.1.25"></script>
+    <script src="app.js?v=0.1.26"></script>
   </body>
 </html>
