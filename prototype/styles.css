@@ -3375,3 +3375,13 @@ tr:last-child td {
 .download-card { padding: 18px 0; border-bottom: 1px solid var(--line); }
 .download-card .secondary-button { display: inline-block; margin-right: 10px; }
 .download-checksum { overflow-wrap: anywhere; font-family: monospace; font-size: 12px; }
+
+.token-notice {
+  margin: 0;
+  border: 1px solid #f3b51b;
+  border-left-width: 4px;
+  border-radius: 6px;
+  padding: 12px 14px;
+  color: var(--ops-text);
+  background: var(--ops-panel);
+}

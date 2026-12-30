@@ -331,7 +331,7 @@ sudo certbot --nginx -d central.seudominio.com.br
 
 - Frontend: `http://servidor:3080/`
 - Saude: `GET /health`
-- Identificacao: `POST /api/tronsoftos/identify`
+- Pareamento: `POST /api/tronsoftos/pair`
 - Heartbeat: `POST /api/tronsoftos/heartbeat`
 - Alertas: `POST /api/tronsoftos/alerts`
 

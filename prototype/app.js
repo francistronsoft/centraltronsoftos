@@ -1539,6 +1539,15 @@ function renderDashboardClients() {
   attachTokenCopyButtons(list);
 }
 
+function tokenStateNotice(installation) {
+  const at = installation?.tokenRejectedAt;
+  if (!at) return null;
+  return {
+    label: "Token recusado",
+    detail: `A Central recusou um envio em nome deste servidor, com token invalido, em ${formatDateTime(at)}. Se o servidor estiver offline, gere um novo token e vincule-o de novo. Se estiver online, outra origem usou o codigo dele.`
+  };
+}
+
 function renderEnvironments() {
   const table = document.querySelector("#environments-table");
   if (!table) return;
@@ -1572,6 +1581,7 @@ function renderEnvironments() {
       if (textFilter && !searchable.includes(textFilter)) return false;
       if (pairingFilter === "pending" && paired) return false;
       if (pairingFilter === "paired" && !paired) return false;
+      if (pairingFilter === "token" && !tokenStateNotice(client.installation)) return false;
       if (haFilter === "ha" && !hasHa) return false;
       if (haFilter === "simple" && hasHa) return false;
       if (environmentQuickFilter === "windows" && platform !== "windows") return false;
@@ -1600,8 +1610,9 @@ function renderEnvironments() {
       const haLabel = hasHa ? haEnvironmentLabel(client) : "Sem HA";
       const status = client.rawClient?.status === "inactive" ? "inactive" : (paired ? monitorStatus(client) : "unknown");
       const documentValue = client.rawClient?.document || "-";
+      const tokenNotice = tokenStateNotice(client.installation);
       const pairing = paired
-        ? `<span class="status online">Pareado</span><br><span class="muted-cell">${escapeHtml(client.installation?.installationId || "")}</span>`
+        ? `<span class="status online">Pareado</span>${tokenNotice ? ` <span class="status warning" title="${escapeHtml(tokenNotice.detail)}">${escapeHtml(tokenNotice.label)}</span>` : ""}<br><span class="muted-cell">${escapeHtml(client.installation?.installationId || "")}</span>`
         : `<span class="status unknown">Pendente</span>${client.pairingToken ? `<br>${renderTokenCopy(client.pairingToken)}` : ""}`;
       const version = client.installation?.tronsoftos?.version || "-";
       const database = paired ? databaseVersion(client.installation) : "-";
@@ -3619,6 +3630,8 @@ function renderClientDetail(client) {
         <button class="secondary-button" type="button" onclick="document.querySelector('#refresh-button').click()">Atualizar</button>
       </div>
     </section>
+
+    ${tokenStateNotice(client.installation) ? `<p class="token-notice"><strong>${escapeHtml(tokenStateNotice(client.installation).label)}.</strong> ${escapeHtml(tokenStateNotice(client.installation).detail)}</p>` : ""}
 
     <section class="ops-metrics">
       ${detailMetric("Heartbeat", heartbeatAge, statusTone, client.lastSeen)}

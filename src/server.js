@@ -7,7 +7,7 @@ import { pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { fileURLToPath } from "node:url";
 import { dbMutationActive, metricsHistory, readDb, runDbMutation, storageInfo, writeDb } from "./storage.js";
 import { historyRanges, metricSample, peerMetrics } from "./metrics-history.js";
-import { assertClientCanBeDeleted, rebindInstallation, resetTarget } from "./installation-policy.js";
+import { assertClientCanBeDeleted, authenticateInstallation, tokenRejectedRecently, rebindInstallation, resetTarget } from "./installation-policy.js";
 import { downloadStore } from "./downloads.js";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -881,55 +881,6 @@ function findOrCreateClient(db, reseller, customerPayload) {
   return client;
 }
 
-function upsertInstallation(db, client, payload) {
-  const installationId = payload.installationId?.trim() || randomUUID();
-  const existing = db.installations.find((installation) => installation.installationId === installationId);
-  if (existing && existing.clientId !== client.id) {
-    throw httpError(409, "Esta instalacao TronSoftOS ja esta pareada com outro cliente.");
-  }
-  const token = existing?.token || randomUUID();
-
-  const installation = {
-    id: existing?.id || randomUUID(),
-    clientId: client.id,
-    installationId,
-    token,
-    name: payload.environment?.name || payload.host?.hostname || "Ambiente principal",
-    status: normalizeStatus(payload.status || "online"),
-    tronsoftos: {
-      version: payload.tronsoftos?.version || "",
-      build: payload.tronsoftos?.build || "",
-      channel: payload.tronsoftos?.channel || ""
-    },
-    database: {
-      ...normalizeDatabasePayload(payload.database, existing?.database),
-      databases: normalizeDatabasesPayload(payload.database?.databases || payload.databases, existing?.database?.databases)
-    },
-    host: normalizedHostPayload(payload, existing),
-    cluster: payload.cluster || {},
-    services: normalizeServiceInventory(payload, existing?.services || {}),
-    cloudflare: normalizeCloudflare(payload.cloudflare, existing?.cloudflare),
-    backups: normalizeBackups(payload.backups || {}),
-    metrics: incomingMetrics(payload, existing?.metrics || {}),
-    lastSeenAt: nowIso(),
-    createdAt: existing?.createdAt || nowIso(),
-    updatedAt: nowIso()
-  };
-
-  if (existing) {
-    Object.assign(existing, installation);
-    appendDatabaseHistory(existing);
-    appendIndexAuditHistory(existing);
-    appendDatabasesHistory(existing);
-    return existing;
-  }
-
-  db.installations.push(installation);
-  appendDatabaseHistory(installation);
-  appendIndexAuditHistory(installation);
-  appendDatabasesHistory(installation);
-  return installation;
-}
 
 function upsertInstallationForClient(db, client, payload) {
   const installationId = payload.installationId?.trim() || randomUUID();
@@ -1775,19 +1726,21 @@ function syncDatabaseHealthAlerts(db, installation) {
   }
 }
 
-function findInstallationByRequest(db, payload, request) {
-  const token = request.headers["x-installation-token"];
-  const installationId = payload.installationId;
+const tokenRejectionInterval = 10 * 60_000;
 
-  const installation = db.installations.find((item) => {
-    return (token && item.token === token) || (installationId && item.installationId === installationId);
+async function installationFromRequest(db, payload, request) {
+  const { installation, claimed } = authenticateInstallation(db, {
+    token: String(request.headers["x-installation-token"] || ""),
+    installationId: String(payload.installationId || "").trim()
   });
-
-  if (!installation) {
-    throw httpError(404, "Instalacao TronSoftOS nao encontrada. Envie primeiro /api/tronsoftos/identify.");
+  if (installation) return installation;
+  // Registra no maximo uma vez a cada 10 minutos, para tentativas repetidas nao encherem a auditoria.
+  if (claimed && Date.now() - new Date(claimed.tokenRejectedAt || 0).getTime() > tokenRejectionInterval) {
+    claimed.tokenRejectedAt = nowIso();
+    addAuditLog(db, request, "installation.token_rejected", { installationId: claimed.installationId, clientId: claimed.clientId }, null);
+    await writeDb(db);
   }
-
-  return installation;
+  throw httpError(401, "Servidor nao autenticado. Gere uma nova vinculacao na Central e vincule este servidor de novo.");
 }
 
 function addEvent(db, type, installation, payload) {
@@ -1932,6 +1885,7 @@ function publicInstallation(db, installation) {
       updatedAt: googleDriveCredential.updatedAt || null
     } : null,
     metrics: installation.metrics || {},
+    tokenRejectedAt: tokenRejectedRecently(installation),
     client,
     reseller
   };
@@ -2123,22 +2077,11 @@ async function handleMe(request, response) {
   sendJson(response, 200, { user: publicUser(user) });
 }
 
-async function handleIdentify(request, response) {
-  const payload = await readJson(request);
-  const db = await readDb();
-  const reseller = findOrCreateReseller(db, payload.reseller);
-  const client = findOrCreateClient(db, reseller, payload.customer);
-  const installation = upsertInstallation(db, client, payload);
-  addEvent(db, "identify", installation, payload);
-  await writeDb(db);
-
-  sendJson(response, 201, {
-    installationId: installation.installationId,
-    installationToken: installation.token,
-    clientId: client.id,
-    resellerId: reseller.id,
-    status: installation.status
-  });
+// Entrada antiga: criava cadastros e devolvia o token sem autenticacao. Nenhuma versao em uso depende dela.
+function handleIdentify(request, response) {
+  request.resume();
+  console.warn(`Identificacao sem token recusada: ${requestIp(request)}`);
+  sendJson(response, 410, { error: "Identificacao antiga desativada. Vincule este servidor pela Central." });
 }
 
 async function handleCreateClient(request, response) {
@@ -2714,6 +2657,7 @@ async function handlePairTronsoftos(request, response) {
   const installation = upsertInstallationForClient(db, client, payload);
   token.usedAt = token.usedAt || nowIso();
   token.installationId = installation.installationId;
+  delete installation.tokenRejectedAt;
   addEvent(db, "pair", installation, { ...payload, pairingToken: "***" });
   await writeDb(db);
 
@@ -2730,7 +2674,7 @@ async function handlePairTronsoftos(request, response) {
 async function handleHeartbeat(request, response) {
   const payload = await readJson(request);
   const db = await readDb();
-  const installation = findInstallationByRequest(db, payload, request);
+  const installation = await installationFromRequest(db, payload, request);
 
   installation.status = normalizeStatus(payload.status || "online");
   installation.tronsoftos = { ...installation.tronsoftos, ...payload.tronsoftos };
@@ -2776,7 +2720,7 @@ async function handleHeartbeat(request, response) {
 async function handleAlert(request, response) {
   const payload = await readJson(request);
   const db = await readDb();
-  const installation = findInstallationByRequest(db, payload, request);
+  const installation = await installationFromRequest(db, payload, request);
   const title = requireText(payload.title, "title");
   const severity = normalizeSeverity(payload.severity || "info");
   const code = payload.code || "";

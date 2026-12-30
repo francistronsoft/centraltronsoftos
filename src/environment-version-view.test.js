@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../prototype/app.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../prototype/index.html', import.meta.url), 'utf8');
-const view = source.slice(source.indexOf('function renderEnvironments('), source.indexOf('function renderEnvironmentPagination('));
+const view = source.slice(source.indexOf('function tokenStateNotice('), source.indexOf('function renderEnvironmentPagination('));
 const header = html.slice(html.lastIndexOf('<thead>', html.indexOf('id="environments-table"')), html.indexOf('id="environments-table"'));
 const columns = [...header.matchAll(/<th>(.*?)<\/th>/g)].map(match => match[1]);
 
@@ -45,4 +45,12 @@ test('environment search matches the version and the empty row spans every colum
   assert.equal(render([client('A', '0.1.156'), client('B', '0.1.128')], '0.1.128').length, 1);
   const context = view.match(/<td colspan="(\d+)"/);
   assert.equal(Number(context[1]), columns.length);
+});
+
+test('a refused token shows a warning next to the paired status', () => {
+  const refused = client('A', '0.1.156');
+  refused.installation.tokenRejectedAt = '2026-12-30T12:00:00.000Z';
+  const index = columns.findIndex(name => /pareamento/i.test(name));
+  assert.match(render([refused])[0][index], /Token recusado/);
+  assert.doesNotMatch(render([client('B', '0.1.156')])[0][index], /Token recusado/);
 });

@@ -198,62 +198,13 @@ Resposta:
 
 O TronSoftOS grava `rclone.configContent` no caminho local do `rclone.conf`, salva `remote/path` e habilita os backups sem pedir que o tecnico rode o fluxo manual do rclone.
 
-## Identificar instalacao legado
+## Identificar instalacao legado (desativado)
 
-`POST /api/tronsoftos/identify`
-
-Fluxo antigo em que o TronSoftOS se apresenta criando cliente automaticamente. O fluxo recomendado agora e o pareamento com token gerado na Central.
-
-```json
-{
-  "installationId": "cliente-001-matriz",
-  "reseller": {
-    "name": "Alpha Sistemas",
-    "document": "00000000000100"
-  },
-  "customer": {
-    "name": "Mercado Sol Nascente",
-    "document": "11111111000199",
-    "city": "Sao Paulo",
-    "state": "SP"
-  },
-  "environment": {
-    "name": "Matriz"
-  },
-  "tronsoftos": {
-    "version": "2026.7.0",
-    "build": "1250",
-    "channel": "stable"
-  },
-  "database": {
-    "engine": "PostgreSQL",
-    "version": "16.3",
-    "schemaVersion": "2026.07.001",
-    "sizeMb": 842
-  },
-  "host": {
-    "hostname": "srv-mercado-01",
-    "os": "Windows Server 2022",
-    "ip": "192.168.0.10"
-  }
-}
-```
-
-Resposta:
-
-```json
-{
-  "installationId": "cliente-001-matriz",
-  "installationToken": "token-gerado",
-  "clientId": "id-do-cliente",
-  "resellerId": "id-da-revenda",
-  "status": "online"
-}
-```
-
-Guarde o `installationToken` no TronSoftOS para chamadas futuras.
+`POST /api/tronsoftos/identify` responde `410`. Ele criava cadastros e devolvia o token sem autenticacao. Use o pareamento com token gerado na Central.
 
 ## Enviar heartbeat
+
+Heartbeat e alertas exigem `x-installation-token`. Sem o token correto a resposta e `401`, mesmo com `installationId` valido.
 
 `POST /api/tronsoftos/heartbeat`
 

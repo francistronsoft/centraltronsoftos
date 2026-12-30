@@ -12,7 +12,7 @@ function serverContext() {
     randomUUID: () => `id-${++id}`, nowIso: () => '2026-12-28T12:00:00.000Z',
     normalizeSeverity: String, toSlug: String, databaseIdentity: database => String(database.alias || '')
   });
-  vm.runInContext(server.slice(server.indexOf('function databaseTransactionGapInfo('), server.indexOf('function findInstallationByRequest(')), context);
+  vm.runInContext(server.slice(server.indexOf('function databaseTransactionGapInfo('), server.indexOf('const tokenRejectionInterval')), context);
   vm.runInContext(server.slice(server.indexOf('function heartbeatAlertCode('), server.indexOf('function publicPairingToken(')), context);
   return context;
 }
