@@ -12,7 +12,7 @@ function serverContext() {
     randomUUID: () => `id-${++id}`, nowIso: () => '2026-12-28T12:00:00.000Z',
     normalizeSeverity: String, toSlug: String, databaseIdentity: database => String(database.alias || '')
   });
-  vm.runInContext(server.slice(server.indexOf('function databaseTransactionGapInfo('), server.indexOf('const tokenRejectionInterval')), context);
+  vm.runInContext(server.slice(server.indexOf('function hasNumber('), server.indexOf('const tokenRejectionInterval')), context);
   vm.runInContext(server.slice(server.indexOf('function heartbeatAlertCode('), server.indexOf('function publicPairingToken(')), context);
   return context;
 }
@@ -86,4 +86,20 @@ test('shows when the problem began on the client, even if the delivery was late'
   assert.equal(db.alerts[0].openedAt, '2026-12-28T05:05:04.550Z');
   for (const invalid of ['2027-01-01T00:00:00.000Z', 'x', null]) assert.equal(context.alertStartedAt({ startedAt: invalid }), '2026-12-28T12:00:00.000Z');
   assert.equal(context.alertStartedAt({ details: { alert: { createdAt: '2026-12-28T05:05:04.550Z' } } }), '2026-12-28T05:05:04.550Z');
+});
+
+test('a missing gap reading is not zero: it neither hides nor closes a gap alert', () => {
+  const context = serverContext();
+  const db = { alerts: [] };
+  const installation = { installationId: 'i1', clientId: 'c1', database: { alias: 'erp', transactionGap: { gap: null },
+    transactionHealth: { oldestTransaction: 100, nextTransaction: 2_000_100 } } };
+  const sync = () => context.syncDatabaseHealthAlerts(db, installation);
+  sync();
+  assert.equal(db.alerts[0].severity, 'critical');
+  installation.database.transactionHealth = { oldestTransaction: null, nextTransaction: null };
+  sync();
+  assert.equal(db.alerts[0].status, 'open');
+  installation.database.transactionGap = { gap: 20 };
+  sync();
+  assert.equal(db.alerts[0].status, 'resolved');
 });

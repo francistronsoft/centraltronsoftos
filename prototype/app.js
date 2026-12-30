@@ -236,8 +236,8 @@ function renderTokenCopy(token) {
 function numberFromPaths(source, paths) {
   for (const path of paths) {
     const value = path.split(".").reduce((acc, key) => acc?.[key], source);
-    const number = Number(value);
-    if (Number.isFinite(number)) return Math.round(number);
+    const number = finiteNumber(value);
+    if (number !== null) return Math.round(number);
   }
   return null;
 }
@@ -723,18 +723,7 @@ async function loadCentralData() {
       }));
     });
 
-    currentAuthEvents = alerts.slice(-5).reverse().map((alert) => {
-      const detail = `${alert.severity} - ${alert.message || alert.code || "Sem detalhes"}`;
-      return {
-        title: alert.title,
-        detail,
-        summary: compactText(detail, 120),
-        occurredAt: alert.openedAt || alert.receivedAt || alert.createdAt || alert.resolvedAt || null,
-        clientId: alert.clientId || "",
-        installationId: alert.installationId || "",
-        alert
-      };
-    });
+    currentAuthEvents = recentAlertEvents(alerts);
 
     renderMetrics(dashboard);
     renderOperationalDashboard();
@@ -902,34 +891,88 @@ function renderOperationalDashboard() {
   const score = document.querySelector("#dashboard-health-score");
   if (ring) ring.style.setProperty("--health", summary.health);
   if (score) score.textContent = `${summary.health}%`;
-  renderIncidents24h();
+  renderIncidentHistory();
   renderServerGroups(summary);
   renderTopIncidents(summary);
 }
 
-function renderIncidents24h() {
-  const container = document.querySelector("#incidents-24h-chart");
+const incidentHours = 48;
+const incidentSeverities = [["critical", "Criticos"], ["warning", "Atencao"], ["info", "Informativos"]];
+
+function alertStart(alert) {
+  return alert.openedAt || alert.receivedAt || alert.createdAt || null;
+}
+
+function incidentBuckets(alerts, now = new Date()) {
+  const current = new Date(now);
+  current.setMinutes(0, 0, 0);
+  const first = current.getTime() - (incidentHours - 1) * 3_600_000;
+  const buckets = Array.from({ length: incidentHours }, (_, index) => ({
+    start: new Date(first + index * 3_600_000), critical: 0, warning: 0, info: 0, total: 0, clients: new Set()
+  }));
+  alerts.filter(isVisibleAlert).forEach((alert) => {
+    const time = new Date(alertStart(alert) || NaN).getTime();
+    const bucket = buckets[Math.floor((time - first) / 3_600_000)];
+    if (!bucket || time > now.getTime()) return;
+    bucket[["critical", "warning"].includes(alert.severity) ? alert.severity : "info"] += 1;
+    bucket.total += 1;
+    bucket.clients.add(alertContext(alert).clientName);
+  });
+  return buckets;
+}
+
+function incidentBucketLabel(bucket) {
+  const pad = (value) => String(value).padStart(2, "0");
+  const day = `${pad(bucket.start.getDate())}/${pad(bucket.start.getMonth() + 1)}`;
+  const hour = bucket.start.getHours();
+  const period = `${day}, ${pad(hour)}h as ${pad((hour + 1) % 24)}h`;
+  if (!bucket.total) return `${period}: nenhum incidente`;
+  const names = [...bucket.clients];
+  const shown = names.slice(0, 2).join(", ") + (names.length > 2 ? ` e mais ${names.length - 2}` : "");
+  return `${period}: ${bucket.total} ${bucket.total === 1 ? "incidente" : "incidentes"} - ${shown}`;
+}
+
+function renderIncidentHistory() {
+  const container = document.querySelector("#incidents-chart");
   if (!container) return;
-  const now = new Date();
-  const buckets = Array.from({ length: 24 }, (_, index) => {
-    const date = new Date(now.getTime() - (23 - index) * 60 * 60 * 1000);
-    return { hour: date.getHours().toString().padStart(2, "0"), count: 0 };
+  const buckets = incidentBuckets(currentAlerts);
+  const total = buckets.reduce((sum, bucket) => sum + bucket.total, 0);
+  const clients = new Set(buckets.flatMap((bucket) => [...bucket.clients])).size;
+  const worst = buckets.reduce((best, bucket) => (bucket.total > best.total ? bucket : best), buckets[0]);
+  const max = Math.max(1, worst.total);
+  const summary = total ? `Hora com mais: ${incidentBucketLabel(worst)}` : "Nenhum incidente nas ultimas 48 horas.";
+  const ticks = buckets.map((bucket, index) => {
+    const hour = bucket.start.getHours();
+    if (hour % 12 !== 0 || index < 3 || index > incidentHours - 4) return "";
+    const label = hour === 0 ? incidentBucketLabel(bucket).slice(0, 5) : "12h";
+    return `<span class="${hour === 0 ? "day" : ""}" style="left:${((index / incidentHours) * 100).toFixed(2)}%">${label}</span>`;
+  }).join("");
+  container.innerHTML = `
+    <div class="incident-totals">
+      <strong>${total}</strong>
+      <span>${total === 1 ? "incidente" : "incidentes"} em ${clients} ${clients === 1 ? "cliente" : "clientes"}</span>
+    </div>
+    <div class="incident-plot" role="img" aria-label="${escapeHtml(`${total} incidentes em 48 horas. ${summary}`)}">
+      <span class="incident-scale">${max}</span>
+      ${buckets.map((bucket, index) => `
+        <span class="incident-hour" data-incident-hour="${index}">
+          ${incidentSeverities.map(([key]) => bucket[key] ? `<i class="${key}" style="height:${((bucket[key] / max) * 100).toFixed(2)}%"></i>` : "").reverse().join("")}
+        </span>
+      `).join("")}
+    </div>
+    <div class="incident-axis">${ticks}</div>
+    <p class="incident-readout">${escapeHtml(summary)}</p>
+    <div class="incident-legend">
+      ${incidentSeverities.map(([key, label]) => `<span><i class="${key}"></i>${label} <b>${buckets.reduce((sum, bucket) => sum + bucket[key], 0)}</b></span>`).join("")}
+    </div>
+  `;
+  const readout = container.querySelector(".incident-readout");
+  const plot = container.querySelector(".incident-plot");
+  plot.addEventListener("pointerover", (event) => {
+    const bar = event.target.closest("[data-incident-hour]");
+    if (bar) readout.textContent = incidentBucketLabel(buckets[Number(bar.dataset.incidentHour)]);
   });
-  const start = now.getTime() - 24 * 60 * 60 * 1000;
-  currentAlerts.forEach((alert) => {
-    const time = new Date(alert.openedAt || alert.receivedAt || alert.createdAt || 0).getTime();
-    if (!Number.isFinite(time) || time < start) return;
-    const hoursAgo = Math.floor((now.getTime() - time) / (60 * 60 * 1000));
-    const index = 23 - Math.max(0, Math.min(23, hoursAgo));
-    buckets[index].count += 1;
-  });
-  const max = Math.max(1, ...buckets.map((item) => item.count));
-  container.innerHTML = buckets.map((item) => `
-    <span class="hour-bar" title="${item.count} incidente(s) as ${item.hour}h">
-      <i style="height:${Math.max(6, Math.round((item.count / max) * 100))}%"></i>
-      <small>${escapeHtml(item.hour)}</small>
-    </span>
-  `).join("");
+  plot.addEventListener("pointerleave", () => { readout.textContent = summary; });
 }
 
 function renderServerGroups(summary) {
@@ -1947,7 +1990,7 @@ function indexHealthStatusForDatabase(databaseInfo = {}, client = {}) {
   const missingCriticalTables = Array.isArray(health?.missingActiveTables) ? health.missingActiveTables : [];
   const active = health?.activeIndexes ?? health?.active ?? "-";
   const total = health?.totalIndexes ?? health?.total ?? "-";
-  if (audit && Number.isFinite(Number(audit.inactiveIndexes))) {
+  if (audit && finiteNumber(audit.inactiveIndexes) !== null) {
     const auditActive = audit.activeIndexes ?? active;
     const auditTotal = audit.totalIndexes ?? total;
     const inactive = Number(audit.inactiveIndexes);
@@ -1978,8 +2021,8 @@ function indexHealthStatusForDatabase(databaseInfo = {}, client = {}) {
   const hasSummary = health && (
     health.checkedAt
     || health.collectedAt
-    || Number.isFinite(Number(total))
-    || Number.isFinite(Number(active))
+    || finiteNumber(total) !== null
+    || finiteNumber(active) !== null
     || Number.isFinite(inactive)
     || severity
   );
@@ -2001,7 +2044,7 @@ function indexHealthStatusForDatabase(databaseInfo = {}, client = {}) {
       detail: alert?.message || `${active} / ${total} ativos`
     };
   }
-  if (hasSummary && (severity === "ok" || severity === "info" || Number.isFinite(Number(total)))) {
+  if (hasSummary && (severity === "ok" || severity === "info" || finiteNumber(total) !== null)) {
     return { label: "Indices OK", shortLabel: "OK", tone: "online", detail: `${active} / ${total} ativos` };
   }
   if (hasSummary) {
@@ -2052,8 +2095,8 @@ function detailItem(label, value) {
 }
 
 function gaugeValue(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(0, Math.min(100, Math.round(number))) : null;
+  const number = finiteNumber(value);
+  return number === null ? null : Math.max(0, Math.min(100, Math.round(number)));
 }
 
 function quotaGaugeValue(quota = {}) {
@@ -2073,7 +2116,7 @@ function quotaGaugeValue(quota = {}) {
 function quotaGaugeCaption(quota = {}, googleDrive = {}) {
   if (quota?.ok === false) return quota.error || "falha ao consultar quota";
   const account = googleDrive?.accountEmail || "";
-  if (Number.isFinite(Number(quota?.free)) && Number.isFinite(Number(quota?.total))) {
+  if (finiteNumber(quota?.free) !== null && finiteNumber(quota?.total) !== null) {
     const checkedAt = quota?.checkedAt ? ` | ${formatRelativeTime(quota.checkedAt)}` : "";
     return `${account ? `${account} | ` : ""}conta Google: ${bytesLabel(Number(quota.free))} livres de ${bytesLabel(Number(quota.total))}${checkedAt}`;
   }
@@ -2089,7 +2132,7 @@ function detailGauge(label, value, tone = "online", caption = "") {
       <div class="gauge-ring"><strong>${escapeHtml(display)}</strong></div>
       <div>
         <span>${escapeHtml(label)}</span>
-        <small>${escapeHtml(caption || "sem leitura historica")}</small>
+        <small>${escapeHtml(percent === null ? "sem dados" : caption || "leitura atual")}</small>
       </div>
     </article>
   `;
@@ -2142,7 +2185,7 @@ function indexAuditDetail(database = {}) {
   const audit = database.indexAudit;
   if (!audit) return "-";
   if (audit.error) return audit.error;
-  if (!Number.isFinite(Number(audit.inactiveIndexes))) return "-";
+  if (finiteNumber(audit.inactiveIndexes) === null) return "-";
   const inactive = Number(audit.inactiveIndexes);
   const delta = Number(audit.inactiveDelta || 0);
   const checkedAt = audit.checkedAt ? formatDateTime(audit.checkedAt) : "";
@@ -2151,8 +2194,8 @@ function indexAuditDetail(database = {}) {
 }
 
 function integerLabel(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number.toLocaleString("pt-BR") : "-";
+  const number = finiteNumber(value);
+  return number === null ? "-" : number.toLocaleString("pt-BR");
 }
 
 function transactionHealthForDatabase(database = {}) {
@@ -2169,19 +2212,23 @@ function transactionHealthForDatabase(database = {}) {
   };
 }
 
+// Number(null) vale 0: leitura ausente nao pode aparecer como zero.
+function finiteNumber(value) {
+  if (value === null || value === undefined || value === "" || typeof value === "boolean") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
 function transactionGapInfo(database = {}) {
   const health = transactionHealthForDatabase(database);
   const gapFromPayload = database.transactionGap?.gap ?? database.indexHealth?.transactionGap?.gap ?? database.gap ?? null;
-  const oldest = Number(health.oldestTransaction);
-  const next = Number(health.nextTransaction);
-  const gap = Number.isFinite(Number(gapFromPayload))
-    ? Number(gapFromPayload)
-    : Number.isFinite(oldest) && Number.isFinite(next)
-      ? Math.max(0, next - oldest)
-      : null;
+  const oldest = finiteNumber(health.oldestTransaction);
+  const next = finiteNumber(health.nextTransaction);
+  const gap = finiteNumber(gapFromPayload)
+    ?? (oldest !== null && next !== null ? Math.max(0, next - oldest) : null);
   const critical = Number(database.transactionGap?.criticalThreshold ?? database.indexHealth?.transactionGap?.criticalThreshold ?? 1000000);
   const warning = Number(database.transactionGap?.warningThreshold ?? database.indexHealth?.transactionGap?.warningThreshold ?? 500000);
-  const tone = !Number.isFinite(Number(gap))
+  const tone = gap === null
     ? "unknown"
     : gap >= critical
       ? "offline"
@@ -2192,7 +2239,7 @@ function transactionGapInfo(database = {}) {
 }
 
 function transactionStatusLabel(info = {}) {
-  if (!Number.isFinite(Number(info.gap))) return "Sem leitura";
+  if (finiteNumber(info.gap) === null) return "Sem leitura";
   if (info.tone === "offline") return "Critico";
   if (info.tone === "warning") return "Atencao";
   return "OK";
@@ -2372,10 +2419,10 @@ function databaseProblemMessage(database = {}) {
   if (error) return String(error);
   if (["error", "erro", "offline", "unavailable", "failed", "falha", "failure"].includes(status)) return `status ${status}`;
   const transaction = transactionGapInfo(database);
-  if (Number.isFinite(Number(transaction.gap)) && transaction.tone === "offline") {
+  if (transaction.gap !== null && transaction.tone === "offline") {
     return `gap transacional Firebird critico: ${integerLabel(transaction.gap)}`;
   }
-  if (Number.isFinite(Number(transaction.gap)) && transaction.tone === "warning") {
+  if (transaction.gap !== null && transaction.tone === "warning") {
     return `gap transacional Firebird em atencao: ${integerLabel(transaction.gap)}`;
   }
   return "";
@@ -2551,7 +2598,7 @@ function detailTemperaturePanel(client) {
 }
 
 function miniBars(seed, tone = "online") {
-  const base = Number.isFinite(Number(seed)) ? Number(seed) : 42;
+  const base = finiteNumber(seed) !== null ? Number(seed) : 42;
   const bars = Array.from({ length: 18 }, (_, index) => {
     const value = Math.max(12, Math.min(92, Math.round((Math.sin(index * 1.7 + base) + 1) * 26 + (base % 35))));
     return `<span style="height:${value}%"></span>`;
@@ -2888,6 +2935,17 @@ function metricHistoryContent(kind, data, network, width) {
   `;
 }
 
+function historyRangeBar() {
+  return `
+    <div class="history-toolbar">
+      <span>Periodo dos graficos</span>
+      <div class="history-ranges" role="group" aria-label="Periodo dos graficos">
+        ${Object.entries(metricHistoryRanges).map(([range, label]) => `<button type="button" data-history-range="${range}" aria-pressed="${range === metricHistoryRange}">${label}</button>`).join("")}
+      </div>
+    </div>
+  `;
+}
+
 function metricHistoryPanel(client, kind) {
   const installationId = client?.installation?.installationId || "";
   const id = client?.historyNode === "peer" ? `${installationId}#peer` : installationId;
@@ -2901,9 +2959,6 @@ function metricHistoryPanel(client, kind) {
   });
   return `
     <div class="metric-history" data-metric-history="${kind}" data-installation="${escapeHtml(id)}" data-network="${escapeHtml(JSON.stringify(link))}">
-      <div class="history-ranges" role="group" aria-label="Periodo">
-        ${Object.entries(metricHistoryRanges).map(([range, label]) => `<button type="button" data-history-range="${range}" aria-pressed="${range === metricHistoryRange}">${label}</button>`).join("")}
-      </div>
       <div class="history-body">${metricHistoryContent(kind, metricHistoryCache.get(`${id}|${metricHistoryRange}`)?.data, link)}</div>
     </div>
   `;
@@ -2914,9 +2969,9 @@ function paintMetricHistory() {
     const data = metricHistoryCache.get(`${panel.dataset.installation}|${metricHistoryRange}`)?.data;
     const width = Math.max(300, Math.round(panel.clientWidth)) || 640;
     panel.querySelector(".history-body").innerHTML = metricHistoryContent(panel.dataset.metricHistory, data, JSON.parse(panel.dataset.network), width);
-    panel.querySelectorAll("[data-history-range]").forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.historyRange === metricHistoryRange));
-    });
+  });
+  document.querySelectorAll("[data-history-range]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.historyRange === metricHistoryRange));
   });
 }
 
@@ -2963,15 +3018,15 @@ function firebirdMetrics(metrics = {}) {
   const latest = firebird.latest || {};
   const series = Array.isArray(firebird.series) ? firebird.series : [];
   const lastSeries = series.at(-1) || {};
-  const cpuPercent = Number(latest.cpuPercent ?? lastSeries.cpuPercent);
-  const memoryPercent = Number(latest.memoryPercent ?? lastSeries.memoryPercent);
+  const cpuPercent = finiteNumber(latest.cpuPercent ?? lastSeries.cpuPercent);
+  const memoryPercent = finiteNumber(latest.memoryPercent ?? lastSeries.memoryPercent);
   const memoryUsageBytes = latest.memoryUsageBytes ?? lastSeries.memoryUsageBytes;
   const memoryLimitBytes = latest.memoryLimitBytes ?? lastSeries.memoryLimitBytes;
   const target = latest.target || lastSeries.target || "firebird";
   return {
     target,
-    cpuPercent: Number.isFinite(cpuPercent) ? cpuPercent : null,
-    memoryPercent: Number.isFinite(memoryPercent) ? memoryPercent : null,
+    cpuPercent,
+    memoryPercent,
     memoryUsageBytes,
     memoryLimitBytes,
     uptimeSeconds: firebird.uptimeSeconds ?? null
@@ -2995,7 +3050,7 @@ function firebirdMetricsPanel(metrics = {}, client = null) {
   const memoryCaption = firebird.memoryUsageBytes || firebird.memoryLimitBytes
     ? `${bytesLabel(firebird.memoryUsageBytes)} de ${bytesLabel(firebird.memoryLimitBytes)}`
     : "memoria do processo Firebird";
-  const uptimeCaption = Number.isFinite(Number(firebird.uptimeSeconds))
+  const uptimeCaption = finiteNumber(firebird.uptimeSeconds) !== null
     ? `uptime ${Math.round(Number(firebird.uptimeSeconds) / 3600)} h`
     : "uptime nao informado";
   return `
@@ -3131,7 +3186,6 @@ function renderServiceInventory(services = {}, platform = "") {
         <span>Servico</span>
         <span>Status</span>
         <span>Versao</span>
-        <span>Imagem / detalhe</span>
       </div>
       ${rows.slice(0, 40).map((container) => {
         const tone = serviceStatusTone(container.status);
@@ -3140,10 +3194,10 @@ function renderServiceInventory(services = {}, platform = "") {
             <div class="service-name">
               <strong>${escapeHtml(container.name || "container")}</strong>
               <span>${escapeHtml(container.app || "-")}</span>
+              ${container.image || container.detail ? `<small title="${escapeHtml(container.image || container.detail)}">${escapeHtml(container.image || container.detail)}</small>` : ""}
             </div>
             <span class="status ${escapeHtml(tone)}">${escapeHtml(serviceStatusLabel(container.status))}</span>
             <span class="service-version">${escapeHtml(containerVersionLabel(container))}</span>
-            <small class="service-detail">${escapeHtml(container.image || container.detail || "-")}</small>
           </article>
         `;
       }).join("")}
@@ -3265,9 +3319,9 @@ function renderHaNodeOperationalCards(nodeClient, options = {}) {
   const drive = quotaGaugeValue(backups.quota);
   const driveTone = backups.quota?.ok === false ? "warning" : drive === null ? "unknown" : drive >= 90 ? "offline" : drive >= 75 ? "warning" : "online";
   const cpuModel = host.cpuModel || host.cpuName || host.processorName || "-";
-  const cpuCores = host.cpuCores ?? host.processorCount ?? "-";
+  const cpuCores = host.cpuCores || host.processorCount || "-";
   const memoryTotal = host.memoryTotalBytes || host.ramTotalBytes || metrics.systemMetrics?.memoryTotalBytes || metrics.systemMetrics?.memory?.totalBytes;
-  const memoryTotalLabel = Number.isFinite(Number(memoryTotal)) ? bytesLabel(Number(memoryTotal)) : "-";
+  const memoryTotalLabel = finiteNumber(memoryTotal) !== null ? bytesLabel(Number(memoryTotal)) : "-";
   return `
     <section class="ops-grid">
       <article class="ops-panel ops-panel-wide">
@@ -3581,7 +3635,7 @@ function renderPrimaryGuide(client) {
   `;
 }
 
-function renderClientAlerts(client) {
+function clientOpenAlerts(client) {
   const alerts = currentAlerts.filter((alert) => alert.clientId === client.id && alert.status !== "resolved" && isVisibleAlert(alert));
   const existingDatabaseAlerts = new Set(alerts.map((alert) => String(alert.details?.databaseAlias || alert.details?.databaseName || "").toLowerCase()).filter(Boolean));
   const derivedDatabaseAlerts = monitoredDatabases(client.databaseInfo).map((database) => {
@@ -3600,9 +3654,14 @@ function renderClientAlerts(client) {
       }
     };
   }).filter(Boolean);
-  const visibleAlerts = [...derivedDatabaseAlerts, ...alerts].slice(0, 8);
-  if (visibleAlerts.length === 0) return `<p class="empty-note">Nenhum alerta recente para este cliente.</p>`;
-  return visibleAlerts.map((alert) => {
+  const weight = { critical: 0, warning: 1 };
+  return [...derivedDatabaseAlerts, ...alerts].sort((left, right) => (weight[left.severity] ?? 2) - (weight[right.severity] ?? 2)
+    || String(left.openedAt || "").localeCompare(String(right.openedAt || "")));
+}
+
+function renderClientAlerts(alerts) {
+  if (alerts.length === 0) return `<p class="client-alerts-clear">Nenhum alerta aberto neste cliente.</p>`;
+  const rows = alerts.slice(0, 8).map((alert) => {
     const database = alert.details?.databaseAlias
       || alert.details?.alias
       || alert.details?.databaseName
@@ -3611,11 +3670,22 @@ function renderClientAlerts(client) {
     return `
       <article class="detail-list-item ${escapeHtml(alert.severity || "info")}">
         <strong>${escapeHtml(database ? `${alert.title || alert.code || "Alerta"} | Banco: ${database}` : alert.title || alert.code || "Alerta")}</strong>
-        <span>${escapeHtml(severityLabels[alert.severity] || alert.severity)} - ${escapeHtml(alert.status === "resolved" ? "Resolvido" : "Aberto")} - ${escapeHtml(formatRelativeTime(alert.openedAt))}</span>
+        <span>${escapeHtml(severityLabels[alert.severity] || alert.severity)} - ${escapeHtml(formatRelativeTime(alert.openedAt))}, desde ${escapeHtml(formatDateTime(alert.openedAt))}</span>
         ${alert.message ? `<small>${escapeHtml(alert.message)}</small>` : ""}
       </article>
     `;
   }).join("");
+  return `
+    <section class="ops-panel client-alerts">
+      <div class="ops-panel-head">
+        <div>
+          <h3>Precisa de atencao</h3>
+          <span>${alerts.length} ${alerts.length === 1 ? "alerta aberto" : "alertas abertos"}${alerts.length > 8 ? ", os 8 mais graves abaixo" : ""}</span>
+        </div>
+      </div>
+      <div class="detail-list">${rows}</div>
+    </section>
+  `;
 }
 
 function renderClientDetail(client) {
@@ -3638,55 +3708,51 @@ function renderClientDetail(client) {
   const drive = quotaGaugeValue(backups.quota);
   const driveTone = backups.quota?.ok === false ? "warning" : drive === null ? "unknown" : drive >= 90 ? "offline" : drive >= 75 ? "warning" : "online";
   const heartbeatAge = client.lastSeenAt ? formatRelativeTime(client.lastSeenAt) : "sem heartbeat";
-  const openAlerts = currentAlerts.filter((alert) => alert.clientId === client.id && alert.status !== "resolved").length;
+  const openAlerts = clientOpenAlerts(client);
   const indexStatus = indexHealthStatus(client);
   const databaseSize = databaseSizeLabel(database);
   const cpuModel = host.cpuModel || host.cpuName || host.processorName || "-";
-  const cpuCores = host.cpuCores ?? host.processorCount ?? "-";
+  const cpuCores = host.cpuCores || host.processorCount || "-";
   const memoryTotal = host.memoryTotalBytes || host.ramTotalBytes || metrics.systemMetrics?.memoryTotalBytes || metrics.systemMetrics?.memory?.totalBytes;
-  const memoryTotalLabel = Number.isFinite(Number(memoryTotal)) ? bytesLabel(Number(memoryTotal)) : "-";
+  const memoryTotalLabel = finiteNumber(memoryTotal) !== null ? bytesLabel(Number(memoryTotal)) : "-";
   const storage = storageInfo(client);
   const serverClock = serverTimeStatus(host, client.lastSeenAt);
   const hasHa = supportsHa && environmentHaStatus(client);
+  const showCloudflare = !hasHa && Boolean(client.cloudflare || (client.installation && platform !== "windows"));
   const activeNode = hasHa ? haActiveNodeName(cluster, host) : "";
   const recovery = hasHa ? haRecoveryInfo(cluster, host) : { active: false, node: "-", detail: "" };
   const activeHaNodeTab = hasHa && clientHaNodeTab === "standby" ? "standby" : "primary";
 
   document.querySelector("#client-detail-title").textContent = client.name;
-  document.querySelector("#client-detail-subtitle").textContent = `${client.reseller} - ${location}`;
+  document.querySelector("#client-detail-subtitle").textContent = [client.reseller, location, client.environment].filter(Boolean).join(" - ");
+  const statusBadge = document.querySelector("#client-detail-status");
+  statusBadge.className = `status ${statusTone}`;
+  statusBadge.textContent = statusLabels[status] || status;
   document.querySelector("#client-detail-content").innerHTML = `
-    <section class="ops-hero ${escapeHtml(statusTone)}">
-      <div>
-        <span class="ops-eyebrow">Visao operacional</span>
-        <h3>${escapeHtml(client.name)}</h3>
-        <p>${escapeHtml(client.reseller)} - ${escapeHtml(location)} - ${escapeHtml(client.environment)}</p>
-      </div>
-      <div class="ops-hero-actions">
-        <span class="ops-status ${escapeHtml(statusTone)}">${escapeHtml(statusLabels[status] || status)}</span>
-        <button class="secondary-button" type="button" onclick="document.querySelector('#refresh-button').click()">Atualizar</button>
-      </div>
-    </section>
-
     ${tokenStateNotice(client.installation) ? `<p class="token-notice"><strong>${escapeHtml(tokenStateNotice(client.installation).label)}.</strong> ${escapeHtml(tokenStateNotice(client.installation).detail)}</p>` : ""}
 
     <section class="ops-metrics">
       ${detailMetric("Heartbeat", heartbeatAge, statusTone, client.lastSeen)}
       ${detailMetric("Hora servidor", serverClock.label, serverClock.tone, serverClock.caption)}
-      ${detailMetric("Alertas abertos", openAlerts, openAlerts > 0 ? "warning" : "online", "eventos ativos")}
+      ${detailMetric("Alertas abertos", openAlerts.length, openAlerts[0]?.severity === "critical" ? "offline" : openAlerts.length ? "warning" : "online", openAlerts[0] ? `o mais grave ${formatRelativeTime(openAlerts[0].openedAt)}` : "nenhum")}
       ${detailMetric("Banco", client.database, "neutral", "versao_banco")}
       ${detailMetric("Backup", client.backup.label, client.backup.tone, client.backup.detail)}
       ${hasHa ? detailMetric("No ativo HA", activeNode || "-", activeNode ? "online" : "warning", recovery.active ? `recovery em ${recovery.node}` : "cluster ativo") : ""}
     </section>
 
+    ${renderClientAlerts(openAlerts)}
+
     ${renderHaOperationalPanel(client)}
 
     ${hasHa ? `<section class="ops-grid">${renderCloudflarePanel(client.cloudflare, true)}</section>` : ""}
+
+    ${historyRangeBar()}
 
     ${renderHaNodeTabs(client, activeHaNodeTab)}
 
     <section class="ha-node-panel" data-ha-node-panel="primary" ${hasHa && activeHaNodeTab !== "primary" ? "hidden" : ""}>
     ${hasHa ? renderPrimaryGuide(client) : ""}
-    <div ${hasHa ? "hidden" : ""}>
+    <div class="ops-sections" ${hasHa ? "hidden" : ""}>
 
     <section class="ops-grid">
       <article class="ops-panel ops-panel-wide">
@@ -3730,16 +3796,6 @@ function renderClientDetail(client) {
           </div>
           ${databaseGrowthChart(database)}
         </article>
-
-        <article class="ops-panel">
-          <div class="ops-panel-head">
-            <div>
-              <h3>Servicos e containers</h3>
-              <span>TronComanda, Retaguarda Web, gerente e WSL/Docker</span>
-            </div>
-          </div>
-          ${renderServiceInventory(services, platform)}
-        </article>
       </div>
 
       <div class="ops-stack">
@@ -3757,9 +3813,20 @@ function renderClientDetail(client) {
             <span>Livre <strong>${escapeHtml(bytesLabel(storage.free))}</strong></span>
           </div>
         </article>
-
-        ${!hasHa && (client.cloudflare || (client.installation && platform !== "windows")) ? renderCloudflarePanel(client.cloudflare) : ""}
       </div>
+    </section>
+
+    <section class="ops-grid">
+      <article class="ops-panel ${showCloudflare ? "" : "ops-panel-wide"}">
+        <div class="ops-panel-head">
+          <div>
+            <h3>Servicos e containers</h3>
+            <span>TronComanda, Retaguarda Web, gerente e WSL/Docker</span>
+          </div>
+        </div>
+        ${renderServiceInventory(services, platform)}
+      </article>
+      ${showCloudflare ? renderCloudflarePanel(client.cloudflare) : ""}
     </section>
 
     <section class="ops-grid">
@@ -3856,10 +3923,6 @@ function renderClientDetail(client) {
       </article>
     </section>
 
-    <section class="ops-panel">
-      <div class="ops-panel-head"><h3>Alertas e eventos</h3></div>
-      <div class="detail-list alerts-detail">${renderClientAlerts(client)}</div>
-    </section>
     </div>
     </section>
 
@@ -3914,28 +3977,6 @@ function alertContext(alert) {
     document: rawClient.document || rawClient.customerDocument || "",
     resellerName: client?.reseller || installation?.reseller?.name || "Sem revenda",
     environment: installation?.name || alert.installationId || "-"
-  };
-}
-
-function eventContext(event) {
-  const alert = event.alert || {};
-  const installationId = event.installationId || alert.installationId || event.payload?.installationId || "";
-  const clientId = event.clientId || alert.clientId || event.payload?.clientId || "";
-  const installation = currentInstallations.find((item) => item.installationId === installationId);
-  const client = currentClients.find((item) => (
-    item.id === clientId ||
-    item.detailId === installationId ||
-    item.installation?.installationId === installationId
-  ));
-  const rawClient = client?.rawClient || installation?.client || {};
-  return {
-    client,
-    installation,
-    detailId: client?.detailId || installation?.installationId || installationId || client?.id || "",
-    clientName: client?.name || installation?.client?.name || event.clientName || "",
-    document: rawClient.document || rawClient.customerDocument || "",
-    resellerName: client?.reseller || installation?.reseller?.name || "",
-    environment: client?.environment || installation?.name || installationId || ""
   };
 }
 
@@ -4299,44 +4340,51 @@ function renderOAuthSummary() {
   `;
 }
 
+function recentAlertEvents(alerts, limit = 30) {
+  const groups = new Map();
+  alerts.filter(isVisibleAlert)
+    .flatMap((alert) => [
+      { alert, kind: "opened", occurredAt: alertStart(alert) },
+      ...(alert.status === "resolved" && alert.resolvedAt ? [{ alert, kind: "resolved", occurredAt: alert.resolvedAt }] : [])
+    ])
+    .filter((event) => event.occurredAt)
+    .sort((left, right) => new Date(right.occurredAt) - new Date(left.occurredAt))
+    .forEach((event) => {
+      const { alert, kind } = event;
+      const key = [alert.installationId || alert.clientId, alert.code || alert.title, kind].join("|");
+      const group = groups.get(key);
+      if (group) group.count += 1;
+      else groups.set(key, { ...event, count: 1 });
+    });
+  return [...groups.values()].slice(0, limit);
+}
+
 function renderAuthEvents() {
   const list = document.querySelector("#auth-events");
-  const events = currentAuthEvents.length > 0
-    ? currentAuthEvents
-    : [{ title: "Sem eventos", detail: "Nenhum alerta recente no escopo atual", summary: "Nenhum alerta recente no escopo atual", occurredAt: null }];
-
-  list.innerHTML = events
-    .map(
-      (event, index) => {
-        const hasMore = String(event.detail || "").length > String(event.summary || event.detail || "").length;
-        const fullTitle = String(event.title || "Evento");
-        const shortTitle = compactText(fullTitle, 72);
-        const context = eventContext(event);
-        const contextLabel = [context.clientName, context.environment, context.resellerName].filter(Boolean).join(" / ");
-        return `
-        <article class="event ${context.detailId ? "clickable-row" : ""}" ${context.detailId ? `data-event-client-detail="${escapeHtml(context.detailId)}"` : ""}>
-          <strong title="${escapeHtml(fullTitle)}">${escapeHtml(shortTitle)}</strong>
-          ${contextLabel ? `<small class="event-context">${escapeHtml(contextLabel)}</small>` : ""}
-          ${event.occurredAt ? `<small>${escapeHtml(formatDateTime(event.occurredAt))}</small>` : ""}
-          <span class="event-summary">${escapeHtml(event.summary || event.detail)}</span>
-          ${hasMore ? `<button class="event-more-button" type="button" data-event-more="${index}">Ver mais</button><span class="event-detail" hidden>${escapeHtml(event.detail)}</span>` : ""}
-        </article>
-      `;
-      }
-    )
-    .join("");
+  if (!list) return;
+  if (currentAuthEvents.length === 0) {
+    list.innerHTML = `<p class="empty-note">Nenhum evento recente no escopo atual.</p>`;
+    return;
+  }
+  const severity = { critical: ["critical", "Critico"], warning: ["warning", "Atencao"] };
+  list.innerHTML = currentAuthEvents.map((event) => {
+    const { alert } = event;
+    const context = alertContext(alert);
+    const [tone, label] = event.kind === "resolved" ? ["resolved", "Resolvido"] : severity[alert.severity] || ["info", "Informativo"];
+    const title = String(alert.title || alert.code || "Evento");
+    const detail = String(alert.message || "").trim();
+    return `
+      <article class="event-row ${context.detailId ? "clickable-row" : ""}" ${context.detailId ? `data-event-client-detail="${escapeHtml(context.detailId)}"` : ""}>
+        <time datetime="${escapeHtml(event.occurredAt)}" title="${escapeHtml(formatRelativeTime(event.occurredAt))}">${escapeHtml(formatDateTime(event.occurredAt))}</time>
+        <span class="event-tag ${tone}">${label}</span>
+        <strong title="${escapeHtml(context.clientName)}">${escapeHtml(context.clientName)}</strong>
+        <span class="event-text" title="${escapeHtml([title, detail].filter(Boolean).join(" - "))}">${escapeHtml(title)}${detail && detail !== title ? ` <small>${escapeHtml(detail)}</small>` : ""}</span>
+        <span class="event-count">${event.count > 1 ? `${event.count} vezes` : ""}</span>
+      </article>
+    `;
+  }).join("");
   list.querySelectorAll("[data-event-client-detail]").forEach((row) => {
     row.addEventListener("click", () => openClientDetail(row.dataset.eventClientDetail, "dashboard"));
-  });
-  list.querySelectorAll("[data-event-more]").forEach((button) => {
-    button.addEventListener("click", (clickEvent) => {
-      clickEvent.stopPropagation();
-      const detail = button.parentElement?.querySelector(".event-detail");
-      if (!detail) return;
-      const expanded = !detail.hidden;
-      detail.hidden = expanded;
-      button.textContent = expanded ? "Ver mais" : "Ver menos";
-    });
   });
 }
 

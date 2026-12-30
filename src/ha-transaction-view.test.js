@@ -51,3 +51,12 @@ test('HA nodes without database readings keep the empty state and other panels',
   assert.match(html, /Nenhuma leitura transacional recebida ainda/);
   assert.match(html, /data-existing-panel="renderFirebirdSessions"/);
 });
+
+test('missing readings are shown as missing, not as a healthy zero', () => {
+  const view = context();
+  const info = database => view.transactionGapInfo(database);
+  assert.deepEqual([info({}).gap, info({}).tone, view.transactionStatusLabel(info({}))], [null, 'unknown', 'Sem leitura']);
+  assert.equal(info({ transactionGap: { gap: null }, transactionHealth: { oldestTransaction: 1, nextTransaction: 900_001 } }).tone, 'warning');
+  vm.runInContext(source.slice(source.indexOf('function gaugeValue('), source.indexOf('function quotaGaugeValue(')), view);
+  assert.deepEqual([view.gaugeValue(null), view.gaugeValue(undefined), view.gaugeValue(0), view.gaugeValue(140)], [null, null, 0, 100]);
+});

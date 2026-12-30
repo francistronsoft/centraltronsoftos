@@ -1175,16 +1175,16 @@ function normalizedHostPayload(payload = {}, existing = null) {
     ip: host.ip || previousHost.ip || "",
     cpuModel,
     cpuName: cpuModel,
-    cpuCores: Number.isFinite(Number(cpuCores)) ? Number(cpuCores) : null,
-    processorCount: Number.isFinite(Number(cpuCores)) ? Number(cpuCores) : null,
-    memoryTotalBytes: Number.isFinite(Number(memoryTotalBytes)) ? Number(memoryTotalBytes) : null,
-    ramTotalBytes: Number.isFinite(Number(memoryTotalBytes)) ? Number(memoryTotalBytes) : null,
-    diskTotalBytes: Number.isFinite(Number(diskTotalBytes)) ? Number(diskTotalBytes) : null,
-    storageTotalBytes: Number.isFinite(Number(diskTotalBytes)) ? Number(diskTotalBytes) : null,
-    diskUsedBytes: Number.isFinite(Number(diskUsedBytes)) ? Number(diskUsedBytes) : null,
-    storageUsedBytes: Number.isFinite(Number(diskUsedBytes)) ? Number(diskUsedBytes) : null,
-    diskFreeBytes: Number.isFinite(Number(diskFreeBytes)) ? Number(diskFreeBytes) : null,
-    storageFreeBytes: Number.isFinite(Number(diskFreeBytes)) ? Number(diskFreeBytes) : null
+    cpuCores: hasNumber(cpuCores) ? Number(cpuCores) : null,
+    processorCount: hasNumber(cpuCores) ? Number(cpuCores) : null,
+    memoryTotalBytes: hasNumber(memoryTotalBytes) ? Number(memoryTotalBytes) : null,
+    ramTotalBytes: hasNumber(memoryTotalBytes) ? Number(memoryTotalBytes) : null,
+    diskTotalBytes: hasNumber(diskTotalBytes) ? Number(diskTotalBytes) : null,
+    storageTotalBytes: hasNumber(diskTotalBytes) ? Number(diskTotalBytes) : null,
+    diskUsedBytes: hasNumber(diskUsedBytes) ? Number(diskUsedBytes) : null,
+    storageUsedBytes: hasNumber(diskUsedBytes) ? Number(diskUsedBytes) : null,
+    diskFreeBytes: hasNumber(diskFreeBytes) ? Number(diskFreeBytes) : null,
+    storageFreeBytes: hasNumber(diskFreeBytes) ? Number(diskFreeBytes) : null
   };
 }
 
@@ -1195,9 +1195,9 @@ function normalizeIndexAudit(audit = null, previous = null) {
   const totalIndexes = audit.totalIndexes ?? audit.total ?? null;
   const inactiveDelta = audit.inactiveDelta ?? audit.delta ?? null;
   const checkedAt = audit.checkedAt || audit.collectedAt || nowIso();
-  const normalizedTotal = Number.isFinite(Number(totalIndexes)) ? Number(totalIndexes) : null;
-  const normalizedActive = Number.isFinite(Number(activeIndexes)) ? Number(activeIndexes) : null;
-  const normalizedInactive = Number.isFinite(Number(inactiveIndexes)) ? Number(inactiveIndexes) : null;
+  const normalizedTotal = hasNumber(totalIndexes) ? Number(totalIndexes) : null;
+  const normalizedActive = hasNumber(activeIndexes) ? Number(activeIndexes) : null;
+  const normalizedInactive = hasNumber(inactiveIndexes) ? Number(inactiveIndexes) : null;
   const previousHasIndexes = Number(previous?.totalIndexes || 0) > 0 || Number(previous?.activeIndexes || 0) > 0 || Number(previous?.inactiveIndexes || 0) > 0;
   const nextIsEmptySnapshot = normalizedTotal === 0 && normalizedActive === 0 && normalizedInactive === 0;
   if (previous && previousHasIndexes && nextIsEmptySnapshot) {
@@ -1214,8 +1214,8 @@ function normalizeIndexAudit(audit = null, previous = null) {
     totalIndexes: normalizedTotal,
     activeIndexes: normalizedActive,
     inactiveIndexes: normalizedInactive,
-    previousInactiveIndexes: Number.isFinite(Number(audit.previousInactiveIndexes)) ? Number(audit.previousInactiveIndexes) : null,
-    inactiveDelta: Number.isFinite(Number(inactiveDelta)) ? Number(inactiveDelta) : 0,
+    previousInactiveIndexes: hasNumber(audit.previousInactiveIndexes) ? Number(audit.previousInactiveIndexes) : null,
+    inactiveDelta: hasNumber(inactiveDelta) ? Number(inactiveDelta) : 0,
     firstSnapshot: audit.firstSnapshot === true,
     previousCheckedAt: audit.previousCheckedAt || null,
     newInactiveIndexes: Array.isArray(audit.newInactiveIndexes) ? audit.newInactiveIndexes.slice(0, 100) : [],
@@ -1248,7 +1248,7 @@ function normalizeFirebirdSessions(sessions = null, previous = null) {
       disconnectedAt: session.disconnectedAt || null,
       lastState: session.lastState || session.state || "",
       sourceNode: session.sourceNode || "",
-      durationSeconds: Number.isFinite(Number(session.durationSeconds)) ? Number(session.durationSeconds) : null
+      durationSeconds: hasNumber(session.durationSeconds) ? Number(session.durationSeconds) : null
     }))
     .slice(0, 50);
 }
@@ -1300,7 +1300,7 @@ function normalizeDatabasesPayload(databases = [], previous = []) {
 function appendIndexAuditHistory(installation) {
   const audit = installation.database?.indexAudit;
   if (!audit || typeof audit !== "object") return;
-  if (!Number.isFinite(Number(audit.inactiveIndexes))) return;
+  if (!hasNumber(audit.inactiveIndexes)) return;
 
   const history = Array.isArray(installation.database.indexAuditHistory)
     ? installation.database.indexAuditHistory.filter((item) => item && item.checkedAt)
@@ -1339,7 +1339,7 @@ function appendDatabaseHistory(installation) {
   const sampledAt = nowIso();
   const day = sampledAt.slice(0, 10);
   const history = Array.isArray(installation.database.history)
-    ? installation.database.history.filter((item) => item && item.date && Number.isFinite(Number(item.sizeMb)))
+    ? installation.database.history.filter((item) => item && item.date && hasNumber(item.sizeMb))
     : [];
   const existing = history.find((item) => item.date === day);
   if (existing) {
@@ -1359,7 +1359,7 @@ function appendDatabaseItemHistory(database = {}) {
   const sampledAt = nowIso();
   const day = sampledAt.slice(0, 10);
   const history = Array.isArray(database.history)
-    ? database.history.filter((item) => item && item.date && Number.isFinite(Number(item.sizeMb)))
+    ? database.history.filter((item) => item && item.date && hasNumber(item.sizeMb))
     : [];
   const existing = history.find((item) => item.date === day);
   if (existing) {
@@ -1376,7 +1376,7 @@ function appendDatabaseItemHistory(database = {}) {
 function appendIndexAuditItemHistory(database = {}) {
   const audit = database.indexAudit;
   if (!audit || typeof audit !== "object") return database;
-  if (!Number.isFinite(Number(audit.inactiveIndexes))) return database;
+  if (!hasNumber(audit.inactiveIndexes)) return database;
   if (audit.lastEmptySnapshotIgnored === true) return database;
 
   const history = Array.isArray(database.indexAuditHistory)
@@ -1451,14 +1451,14 @@ function latestSystemMetricRow(payload = {}, metrics = {}) {
     ?? payload.host?.tempCelsius;
   const hostUptimeSeconds = row.hostUptimeSeconds ?? systemMetrics.hostUptimeSeconds ?? metrics.hostUptimeSeconds ?? payload.host?.uptimeSeconds;
   const normalized = { collectedAt };
-  if (Number.isFinite(Number(cpuPercent))) normalized.cpuPercent = Number(cpuPercent);
-  if (Number.isFinite(Number(memoryPercent))) normalized.memoryPercent = Number(memoryPercent);
-  if (Number.isFinite(Number(diskUsedPercent))) normalized.diskUsedPercent = Number(diskUsedPercent);
-  if (Number.isFinite(Number(diskTotalBytes))) normalized.diskTotalBytes = Number(diskTotalBytes);
-  if (Number.isFinite(Number(diskUsedBytes))) normalized.diskUsedBytes = Number(diskUsedBytes);
-  if (Number.isFinite(Number(diskFreeBytes))) normalized.diskFreeBytes = Number(diskFreeBytes);
-  if (Number.isFinite(Number(temperatureCelsius))) normalized.temperatureCelsius = Number(temperatureCelsius);
-  if (Number.isFinite(Number(hostUptimeSeconds))) normalized.hostUptimeSeconds = Number(hostUptimeSeconds);
+  if (hasNumber(cpuPercent)) normalized.cpuPercent = Number(cpuPercent);
+  if (hasNumber(memoryPercent)) normalized.memoryPercent = Number(memoryPercent);
+  if (hasNumber(diskUsedPercent)) normalized.diskUsedPercent = Number(diskUsedPercent);
+  if (hasNumber(diskTotalBytes)) normalized.diskTotalBytes = Number(diskTotalBytes);
+  if (hasNumber(diskUsedBytes)) normalized.diskUsedBytes = Number(diskUsedBytes);
+  if (hasNumber(diskFreeBytes)) normalized.diskFreeBytes = Number(diskFreeBytes);
+  if (hasNumber(temperatureCelsius)) normalized.temperatureCelsius = Number(temperatureCelsius);
+  if (hasNumber(hostUptimeSeconds)) normalized.hostUptimeSeconds = Number(hostUptimeSeconds);
   return Object.keys(normalized).length > 1 ? normalized : null;
 }
 
@@ -1505,21 +1505,21 @@ function latestNetworkMetricRow(payload = {}, metrics = {}) {
   const target = source.target || source.probeTarget || source.host;
   if (interfaceName) normalized.interface = String(interfaceName).slice(0, 80);
   if (target) normalized.target = String(target).slice(0, 120);
-  if (Number.isFinite(Number(rxBytesPerSecond))) normalized.rxBytesPerSecond = Number(rxBytesPerSecond);
-  if (Number.isFinite(Number(txBytesPerSecond))) normalized.txBytesPerSecond = Number(txBytesPerSecond);
-  if (Number.isFinite(Number(latencyMs))) normalized.latencyMs = Number(latencyMs);
-  if (Number.isFinite(Number(packetLossPercent))) normalized.packetLossPercent = Number(packetLossPercent);
-  if (Number.isFinite(Number(gatewayLatencyMs))) normalized.gatewayLatencyMs = Number(gatewayLatencyMs);
-  if (Number.isFinite(Number(gatewayPacketLossPercent))) normalized.gatewayPacketLossPercent = Number(gatewayPacketLossPercent);
-  if (Number.isFinite(Number(dnsLatencyMs))) normalized.dnsLatencyMs = Number(dnsLatencyMs);
-  if (Number.isFinite(Number(centralLatencyMs))) normalized.centralLatencyMs = Number(centralLatencyMs);
-  if (Number.isFinite(Number(jitterMs))) normalized.jitterMs = Number(jitterMs);
-  if (Number.isFinite(Number(linkSpeedMbps))) normalized.linkSpeedMbps = Number(linkSpeedMbps);
-  if (Number.isFinite(Number(linkUtilizationPercent))) normalized.linkUtilizationPercent = Number(linkUtilizationPercent);
-  if (Number.isFinite(Number(rxErrorsPerSecond))) normalized.rxErrorsPerSecond = Number(rxErrorsPerSecond);
-  if (Number.isFinite(Number(txErrorsPerSecond))) normalized.txErrorsPerSecond = Number(txErrorsPerSecond);
-  if (Number.isFinite(Number(rxDroppedPerSecond))) normalized.rxDroppedPerSecond = Number(rxDroppedPerSecond);
-  if (Number.isFinite(Number(txDroppedPerSecond))) normalized.txDroppedPerSecond = Number(txDroppedPerSecond);
+  if (hasNumber(rxBytesPerSecond)) normalized.rxBytesPerSecond = Number(rxBytesPerSecond);
+  if (hasNumber(txBytesPerSecond)) normalized.txBytesPerSecond = Number(txBytesPerSecond);
+  if (hasNumber(latencyMs)) normalized.latencyMs = Number(latencyMs);
+  if (hasNumber(packetLossPercent)) normalized.packetLossPercent = Number(packetLossPercent);
+  if (hasNumber(gatewayLatencyMs)) normalized.gatewayLatencyMs = Number(gatewayLatencyMs);
+  if (hasNumber(gatewayPacketLossPercent)) normalized.gatewayPacketLossPercent = Number(gatewayPacketLossPercent);
+  if (hasNumber(dnsLatencyMs)) normalized.dnsLatencyMs = Number(dnsLatencyMs);
+  if (hasNumber(centralLatencyMs)) normalized.centralLatencyMs = Number(centralLatencyMs);
+  if (hasNumber(jitterMs)) normalized.jitterMs = Number(jitterMs);
+  if (hasNumber(linkSpeedMbps)) normalized.linkSpeedMbps = Number(linkSpeedMbps);
+  if (hasNumber(linkUtilizationPercent)) normalized.linkUtilizationPercent = Number(linkUtilizationPercent);
+  if (hasNumber(rxErrorsPerSecond)) normalized.rxErrorsPerSecond = Number(rxErrorsPerSecond);
+  if (hasNumber(txErrorsPerSecond)) normalized.txErrorsPerSecond = Number(txErrorsPerSecond);
+  if (hasNumber(rxDroppedPerSecond)) normalized.rxDroppedPerSecond = Number(rxDroppedPerSecond);
+  if (hasNumber(txDroppedPerSecond)) normalized.txDroppedPerSecond = Number(txDroppedPerSecond);
   if (typeof source.gatewayReachable === "boolean") normalized.gatewayReachable = source.gatewayReachable;
   if (typeof source.internetReachable === "boolean") normalized.internetReachable = source.internetReachable;
   return Object.keys(normalized).some((key) => !["collectedAt", "interface", "target", "sampleSeconds", "dnsOk"].includes(key))
@@ -1594,15 +1594,20 @@ function resolveIndexAlertsIfHealthy(db, installation) {
   });
 }
 
+// Number(null) vale 0: sem esta verificacao, leitura ausente viraria uma leitura "zero".
+function hasNumber(value) {
+  return value !== null && value !== "" && typeof value !== "boolean" && Number.isFinite(Number(value));
+}
+
 function databaseTransactionGapInfo(database = {}) {
   const health = database.transactionHealth || database.indexHealth?.transactionHealth || {};
   const gapFromPayload = database.transactionGap?.gap ?? database.indexHealth?.transactionGap?.gap ?? database.gap ?? null;
-  const oldest = Number(health.oldestTransaction ?? database.oldestTransaction ?? database.indexHealth?.oldestTransaction);
-  const next = Number(health.nextTransaction ?? database.nextTransaction ?? database.indexHealth?.nextTransaction);
-  const gap = Number.isFinite(Number(gapFromPayload))
+  const oldest = health.oldestTransaction ?? database.oldestTransaction ?? database.indexHealth?.oldestTransaction;
+  const next = health.nextTransaction ?? database.nextTransaction ?? database.indexHealth?.nextTransaction;
+  const gap = hasNumber(gapFromPayload)
     ? Number(gapFromPayload)
-    : Number.isFinite(oldest) && Number.isFinite(next)
-      ? Math.max(0, next - oldest)
+    : hasNumber(oldest) && hasNumber(next)
+      ? Math.max(0, Number(next) - Number(oldest))
       : null;
   const critical = Number(database.transactionGap?.criticalThreshold ?? database.indexHealth?.transactionGap?.criticalThreshold ?? 1000000);
   const warning = Number(database.transactionGap?.warningThreshold ?? database.indexHealth?.transactionGap?.warningThreshold ?? 500000);
@@ -1618,10 +1623,10 @@ function databaseProblem(database = {}) {
     return `status ${status}`;
   }
   const transaction = databaseTransactionGapInfo(database);
-  if (Number.isFinite(Number(transaction.gap)) && transaction.gap >= transaction.critical) {
+  if (hasNumber(transaction.gap) && transaction.gap >= transaction.critical) {
     return `gap transacional Firebird critico: ${Math.round(transaction.gap).toLocaleString("pt-BR")}`;
   }
-  if (Number.isFinite(Number(transaction.gap)) && transaction.gap >= transaction.warning) {
+  if (hasNumber(transaction.gap) && transaction.gap >= transaction.warning) {
     return `gap transacional Firebird em atencao: ${Math.round(transaction.gap).toLocaleString("pt-BR")}`;
   }
   return "";
@@ -1634,8 +1639,8 @@ function databaseProblemSeverity(database = {}) {
     return "critical";
   }
   const transaction = databaseTransactionGapInfo(database);
-  if (Number.isFinite(Number(transaction.gap)) && transaction.gap >= transaction.critical) return "critical";
-  if (Number.isFinite(Number(transaction.gap)) && transaction.gap >= transaction.warning) return "warning";
+  if (hasNumber(transaction.gap) && transaction.gap >= transaction.critical) return "critical";
+  if (hasNumber(transaction.gap) && transaction.gap >= transaction.warning) return "warning";
   return "warning";
 }
 
@@ -1683,10 +1688,12 @@ function syncDatabaseHealthAlerts(db, installation) {
     ? installation.database.databases
     : [installation.database].filter(Boolean);
   const activeCodes = new Set();
+  const withoutGapReading = new Set();
 
   databases.forEach((database) => {
     const problem = databaseProblem(database);
     const code = databaseAlertCode(database);
+    if (!hasNumber(databaseTransactionGapInfo(database).gap)) withoutGapReading.add(code);
     if (!problem) return;
     activeCodes.add(code);
     const existing = db.alerts.find((alert) => alert.installationId === installation.installationId && alert.status === "open" && alert.code === code);
@@ -1718,6 +1725,8 @@ function syncDatabaseHealthAlerts(db, installation) {
     if (alert.installationId !== installation.installationId || alert.status !== "open") return;
     if (!isDatabaseHealthAlert(alert)) return;
     if (activeCodes.has(alert.code)) return;
+    // Sem leitura nova nao da para afirmar que o gap baixou.
+    if (withoutGapReading.has(alert.code) && String(alert.message || "").startsWith("gap transacional")) return;
     alert.status = "resolved";
     alert.resolvedAt = nowIso();
   });

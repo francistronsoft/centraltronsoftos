@@ -6,7 +6,7 @@
     <title>Central TronSystem</title>
     <link rel="icon" href="favicon.svg?v=central-c" type="image/svg+xml">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <link rel="stylesheet" href="styles.css?v=0.1.24">
+    <link rel="stylesheet" href="styles.css?v=0.1.25">
   </head>
   <body>
     <main id="login-view" class="login-view">
@@ -104,11 +104,11 @@
             <article class="panel incidents-panel">
               <div class="panel-header compact">
                 <div>
-                  <h2>Incidentes nas ultimas 24 horas</h2>
-                  <p>Alertas recebidos por hora.</p>
+                  <h2>Incidentes nas ultimas 48 horas</h2>
+                  <p>Alertas abertos por hora.</p>
                 </div>
               </div>
-              <div id="incidents-24h-chart" class="hour-chart"></div>
+              <div id="incidents-chart" class="incident-chart"></div>
             </article>
 
             <article class="panel server-groups-panel">
@@ -148,10 +148,10 @@
               <div class="panel-header compact">
                 <div>
                   <h2>Log de eventos</h2>
-                  <p>Alertas e rotinas da Central.</p>
+                  <p>Alertas abertos e resolvidos, do mais recente ao mais antigo.</p>
                 </div>
               </div>
-              <div id="auth-events" class="event-list"></div>
+              <div id="auth-events" class="event-log"></div>
             </aside>
           </section>
 
@@ -369,7 +369,10 @@
                 <h2 id="client-detail-title">Detalhes do cliente</h2>
                 <p id="client-detail-subtitle"></p>
               </div>
-              <button id="client-detail-back" class="secondary-button" type="button">Voltar</button>
+              <div class="client-detail-actions">
+                <span id="client-detail-status" class="status unknown"></span>
+                <button id="client-detail-back" class="secondary-button" type="button">Voltar</button>
+              </div>
             </div>
             <div id="client-detail-content" class="client-detail"></div>
           </div>
@@ -482,6 +485,6 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="firebird-session-view.js?v=20260930-session-equipment"></script>
-    <script src="app.js?v=0.1.24"></script>
+    <script src="app.js?v=0.1.25"></script>
   </body>
 </html>
