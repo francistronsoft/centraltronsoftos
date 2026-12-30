@@ -6,7 +6,7 @@
     <title>Central TronSystem</title>
     <link rel="icon" href="favicon.svg?v=central-c" type="image/svg+xml">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <link rel="stylesheet" href="styles.css?v=0.1.23">
+    <link rel="stylesheet" href="styles.css?v=0.1.24">
   </head>
   <body>
     <main id="login-view" class="login-view">
@@ -86,9 +86,11 @@
                   <strong id="dashboard-health-score">0%</strong>
                 </div>
                 <div class="health-stats">
-                  <div><span>Ambientes</span><strong id="metric-clients">0</strong></div>
-                  <div><span>Online</span><strong id="metric-online">0</strong></div>
-                  <div><span>Criticos</span><strong id="metric-alerts">0</strong></div>
+                  <button type="button" data-health-shortcut="paired" title="Ver os ambientes"><span>Ambientes</span><strong id="metric-clients">0</strong></button>
+                  <button type="button" data-health-shortcut="online" title="Ver os ambientes online"><span>Online</span><strong id="metric-online">0</strong></button>
+                  <button type="button" data-health-shortcut="warning" title="Ver os ambientes em atencao"><span>Atencao</span><strong id="metric-warning">0</strong></button>
+                  <button type="button" data-health-shortcut="offline" title="Ver os ambientes offline"><span>Offline</span><strong id="metric-offline">0</strong></button>
+                  <button type="button" data-health-shortcut="critical" title="Ver os alertas criticos abertos"><span>Alertas criticos</span><strong id="metric-alerts">0</strong></button>
                   <div><span>Revendas</span><strong id="metric-resellers">0</strong></div>
                 </div>
               </div>
@@ -296,6 +298,13 @@
                   <option value="paired">Pareados</option>
                   <option value="token">Token recusado</option>
                 </select>
+                <select id="environment-status-filter" aria-label="Situacao">
+                  <option value="">Situacao: todas</option>
+                  <option value="online">Online</option>
+                  <option value="warning">Atencao</option>
+                  <option value="offline">Offline</option>
+                  <option value="inactive">Inativo</option>
+                </select>
                 <select id="environment-ha-filter">
                   <option value="">HA: todos</option>
                   <option value="ha">Com HA</option>
@@ -473,6 +482,6 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="firebird-session-view.js?v=20260930-session-equipment"></script>
-    <script src="app.js?v=0.1.23"></script>
+    <script src="app.js?v=0.1.24"></script>
   </body>
 </html>

@@ -9,15 +9,15 @@ const view = source.slice(source.indexOf('function tokenStateNotice('), source.i
 const header = html.slice(html.lastIndexOf('<thead>', html.indexOf('id="environments-table"')), html.indexOf('id="environments-table"'));
 const columns = [...header.matchAll(/<th>(.*?)<\/th>/g)].map(match => match[1]);
 
-function render(clients, search = '') {
+function render(clients, search = '', status = '') {
   const table = { innerHTML: '', querySelectorAll: () => [] };
   const context = vm.createContext({
     document: { querySelector: selector => selector === '#environments-table' ? table
-      : { value: selector === '#environment-filter' ? search : '' } },
+      : { value: { '#environment-filter': search, '#environment-status-filter': status }[selector] || '' } },
     currentClients: clients, environmentPage: 1, environmentPageSize: 20, environmentQuickFilter: '',
     permissions: {}, can: () => false, statusLabels: {}, escapeHtml: String,
     environmentHaStatus: () => false, environmentPlatform: () => 'linux', haEnvironmentLabel: () => 'HA',
-    indexHealthStatus: () => ({ tone: 'online' }), monitorStatus: () => 'online',
+    indexHealthStatus: () => ({ tone: 'online' }), environmentStatus: item => item.rawClient.status || (item.installation ? item.status || 'online' : 'unknown'),
     databaseVersion: () => '147', formatDateTime: () => 'agora', renderTokenCopy: String,
     renderEnvironmentPagination: () => {}, attachTokenCopyButtons: () => {}
   });
@@ -53,4 +53,29 @@ test('a refused token shows a warning next to the paired status', () => {
   const index = columns.findIndex(name => /pareamento/i.test(name));
   assert.match(render([refused])[0][index], /Token recusado/);
   assert.doesNotMatch(render([client('B', '0.1.156')])[0][index], /Token recusado/);
+});
+
+test('the status filter lists only paired environments in that status', () => {
+  const list = [client('A', '1'), { ...client('B', '1'), status: 'offline' }, client('C')];
+  const names = status => render(list, '', status).map(row => row[0]?.split('<')[0]);
+  assert.deepEqual(names('online'), ['A']);
+  assert.deepEqual(names('offline'), ['B']);
+  assert.equal(names('').length, 3);
+});
+
+test('dashboard counts follow the same rule as the lists they open', () => {
+  const start = source.indexOf('function environmentStatus(');
+  const context = vm.createContext({
+    monitorStatus: item => item.status, isVisibleAlert: alert => !alert.hidden,
+    currentClients: [
+      { installation: {}, status: 'online' }, { installation: {}, status: 'warning' },
+      { installation: {}, status: 'offline' }, { installation: {}, status: 'offline', rawClient: { status: 'inactive' } }, { status: 'online' }
+    ],
+    currentAlerts: [
+      { status: 'open', severity: 'critical' }, { status: 'open', severity: 'critical', hidden: true },
+      { status: 'resolved', severity: 'critical' }, { status: 'open', severity: 'warning' }
+    ]
+  });
+  vm.runInContext(source.slice(start, source.indexOf('function renderMetrics(')), context);
+  assert.deepEqual({ ...context.healthCounts() }, { paired: 4, online: 1, warning: 1, offline: 1, critical: 1 });
 });

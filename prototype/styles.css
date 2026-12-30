@@ -515,7 +515,8 @@ p {
   border-left: 1px solid var(--line);
 }
 
-.health-stats div {
+.health-stats div,
+.health-stats button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 16px;
@@ -3204,7 +3205,8 @@ tr:last-child td {
     padding-top: 8px;
   }
 
-  .health-stats div {
+  .health-stats div,
+.health-stats button {
     padding-left: 0;
   }
 
@@ -3384,4 +3386,25 @@ tr:last-child td {
   padding: 12px 14px;
   color: var(--ops-text);
   background: var(--ops-panel);
+}
+
+.health-stats button {
+  width: 100%;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  padding-right: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.health-stats div {
+  padding-right: 8px;
+}
+
+.health-stats button:hover,
+.health-stats button:focus-visible {
+  background: color-mix(in srgb, var(--line) 45%, transparent);
 }

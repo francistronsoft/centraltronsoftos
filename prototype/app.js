@@ -807,15 +807,50 @@ async function loadOAuthSummaryIfNeeded(force = false) {
   renderOAuthSummary();
 }
 
+function environmentStatus(client) {
+  if (client.rawClient?.status === "inactive") return "inactive";
+  return client.installation ? monitorStatus(client) : "unknown";
+}
+
+// Os numeros usam a mesma regra das listas que eles abrem.
+function healthCounts() {
+  const paired = currentClients.filter((client) => client.installation);
+  const withStatus = (status) => paired.filter((client) => environmentStatus(client) === status).length;
+  return {
+    paired: paired.length,
+    online: withStatus("online"),
+    warning: withStatus("warning"),
+    offline: withStatus("offline"),
+    critical: currentAlerts.filter((alert) => isVisibleAlert(alert) && alert.status !== "resolved" && alert.severity === "critical").length
+  };
+}
+
 function renderMetrics(dashboard) {
-  const resellers = document.querySelector("#metric-resellers");
-  const clients = document.querySelector("#metric-clients");
-  const online = document.querySelector("#metric-online");
-  const alerts = document.querySelector("#metric-alerts");
-  if (resellers) resellers.textContent = dashboard.resellers;
-  if (clients) clients.textContent = currentClients.filter((client) => client.installation).length || dashboard.clients;
-  if (online) online.textContent = dashboard.online;
-  if (alerts) alerts.textContent = dashboard.criticalAlerts;
+  const counts = healthCounts();
+  const values = {
+    "#metric-resellers": dashboard.resellers,
+    "#metric-clients": counts.paired,
+    "#metric-online": counts.online,
+    "#metric-warning": counts.warning,
+    "#metric-offline": counts.offline,
+    "#metric-alerts": counts.critical
+  };
+  Object.entries(values).forEach(([selector, value]) => {
+    const element = document.querySelector(selector);
+    if (element) element.textContent = value;
+  });
+}
+
+function openHealthShortcut(target) {
+  if (target === "critical") {
+    document.querySelector("#alert-search").value = "";
+    document.querySelector("#alert-status-filter").value = "open";
+    document.querySelector("#alert-filter").value = "critical";
+    showView("alerts");
+    renderAlerts();
+    return;
+  }
+  applyEnvironmentQuickFilter(target === "paired" ? "database" : target);
 }
 
 function dashboardIcon(name) {
@@ -1554,13 +1589,14 @@ function renderEnvironments() {
   const textFilter = (document.querySelector("#environment-filter")?.value || "").trim().toLowerCase();
   const pairingFilter = document.querySelector("#environment-pairing-filter")?.value || "";
   const haFilter = document.querySelector("#environment-ha-filter")?.value || "";
+  const statusFilter = document.querySelector("#environment-status-filter")?.value || "";
 
   const visible = currentClients
     .filter((client) => {
       const paired = Boolean(client.installation);
       const hasHa = environmentHaStatus(client);
       const platform = environmentPlatform(client);
-      const status = client.rawClient?.status === "inactive" ? "inactive" : (paired ? monitorStatus(client) : "unknown");
+      const status = environmentStatus(client);
       const indexTone = indexHealthStatus(client).tone;
       const documentValue = client.rawClient?.document || "";
       const installationId = client.installation?.installationId || "";
@@ -1589,7 +1625,7 @@ function renderEnvironments() {
       if (environmentQuickFilter === "database" && !paired) return false;
       if (environmentQuickFilter === "backup" && client.backup?.tone !== "warning") return false;
       if (environmentQuickFilter === "indexes" && !["warning", "offline"].includes(indexTone)) return false;
-      if (environmentQuickFilter === "offline" && status !== "offline") return false;
+      if (statusFilter && (status !== statusFilter || (!paired && status !== "inactive"))) return false;
       return true;
     })
     .sort((left, right) => {
@@ -1608,7 +1644,7 @@ function renderEnvironments() {
       const supportsHa = environmentPlatform(client) !== "windows";
       const hasHa = supportsHa && environmentHaStatus(client);
       const haLabel = hasHa ? haEnvironmentLabel(client) : "Sem HA";
-      const status = client.rawClient?.status === "inactive" ? "inactive" : (paired ? monitorStatus(client) : "unknown");
+      const status = environmentStatus(client);
       const documentValue = client.rawClient?.document || "-";
       const tokenNotice = tokenStateNotice(client.installation);
       const pairing = paired
@@ -4166,6 +4202,10 @@ function renderGeoMap() {
 function filterEnvironmentsByLocation(point) {
   const input = document.querySelector("#environment-filter");
   if (input) input.value = `${point.city} ${point.state}`.trim();
+  ["#environment-pairing-filter", "#environment-ha-filter", "#environment-status-filter"].forEach((selector) => {
+    const select = document.querySelector(selector);
+    if (select) select.value = "";
+  });
   environmentQuickFilter = "";
   environmentPage = 1;
   showView("environments");
@@ -4181,6 +4221,8 @@ function applyEnvironmentQuickFilter(filter) {
   if (pairing) pairing.value = "";
   if (ha) ha.value = "";
   if (environmentQuickFilter === "database" && pairing) pairing.value = "paired";
+  const status = document.querySelector("#environment-status-filter");
+  if (status) status.value = ["online", "warning", "offline"].includes(environmentQuickFilter) ? environmentQuickFilter : "";
   environmentPage = 1;
   showView("environments");
   renderEnvironments();
@@ -4748,7 +4790,10 @@ document.querySelector("#client-filter")?.addEventListener("input", (event) => {
   clientPage = 1;
   renderClients(event.target.value);
 });
-["#environment-filter", "#environment-pairing-filter", "#environment-ha-filter"].forEach((selector) => {
+document.querySelectorAll("[data-health-shortcut]").forEach((button) => {
+  button.addEventListener("click", () => openHealthShortcut(button.dataset.healthShortcut));
+});
+["#environment-filter", "#environment-pairing-filter", "#environment-status-filter", "#environment-ha-filter"].forEach((selector) => {
   document.querySelector(selector)?.addEventListener("input", () => {
     environmentQuickFilter = "";
     environmentPage = 1;
