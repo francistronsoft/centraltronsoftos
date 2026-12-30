@@ -981,7 +981,7 @@ function renderServerGroups(summary) {
   if (!container) return;
   const items = [
     { label: "Windows", value: summary.windows, detail: "Agent Windows", icon: "windows", tone: "danger", filter: "windows" },
-    { label: "Linux", value: summary.linux, detail: "TronSoftOS", icon: "linux", tone: "ok", filter: "linux" },
+    { label: "Linux", value: summary.linux, detail: "TronSystem", icon: "linux", tone: "ok", filter: "linux" },
     { label: "Banco", value: summary.monitored.length, detail: "Firebird monitorado", icon: "database", tone: "neutral", filter: "database" },
     { label: "Backup", value: summary.backupLate, detail: "atrasados", icon: "backup", tone: summary.backupLate ? "warning" : "ok", filter: "backup" },
     { label: "Indices", value: summary.indexProblems, detail: "atencao/sem leitura", icon: "alert", tone: summary.indexProblems ? "danger" : "ok", filter: "indexes" },
@@ -4120,7 +4120,7 @@ function renderOAuthSummary() {
       </article>
     </div>
     <div class="oauth-contract">
-      <strong>Endpoints do TronSoftOS</strong>
+      <strong>Endpoints do TronSystem</strong>
       <code>GET /api/tronsoftos/oauth/google/status</code>
       <code>POST /api/tronsoftos/oauth/google/start</code>
       <code>POST /api/tronsoftos/oauth/google/token</code>

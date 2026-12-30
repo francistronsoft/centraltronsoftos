@@ -829,11 +829,11 @@ function ensureResellerAccessUser(db, reseller, payload) {
 }
 
 function userPasswordEmail(user, password) {
-  const subject = encodeURIComponent("Acesso Central TronSoftOS");
+  const subject = encodeURIComponent("Acesso Central TronSystem");
   const body = encodeURIComponent([
     `Ola ${user.name || user.email},`,
     "",
-    "Seu acesso a Central TronSoftOS foi criado/atualizado.",
+    "Seu acesso a Central TronSystem foi criado/atualizado.",
     `Usuario: ${user.email}`,
     `Senha temporaria: ${password}`,
     "",
@@ -886,7 +886,7 @@ function upsertInstallationForClient(db, client, payload) {
   const installationId = payload.installationId?.trim() || randomUUID();
   const existing = db.installations.find((installation) => installation.installationId === installationId);
   if (existing && existing.clientId !== client.id) {
-    throw httpError(409, "Esta instalacao TronSoftOS ja esta pareada com outro cliente.");
+    throw httpError(409, "Esta instalacao TronSystem ja esta pareada com outro cliente.");
   }
   const token = existing?.token || randomUUID();
 
@@ -1787,10 +1787,10 @@ function upsertHeartbeatAlerts(db, installation, alerts = []) {
   const normalizedAlerts = alerts
     .map((alert) => ({
       code: heartbeatAlertCode(alert),
-      title: String(alert.title || alert.code || alert.type || "Alerta TronSoftOS").trim(),
+      title: String(alert.title || alert.code || alert.type || "Alerta TronSystem").trim(),
       message: String(alert.message || "").trim(),
       severity: normalizeSeverity(alert.severity || "info"),
-      source: alert.source || "TronSoftOS",
+      source: alert.source || "TronSystem",
       startedAt: alertStartedAt(alert),
       details: alert.details || {}
     }))
@@ -1927,7 +1927,7 @@ function findInstallationByToken(db, request) {
   }
   const installation = db.installations.find((item) => item.token === token);
   if (!installation) {
-    throw httpError(404, "Instalacao TronSoftOS nao encontrada.");
+    throw httpError(404, "Instalacao TronSystem nao encontrada.");
   }
   return installation;
 }
@@ -2425,7 +2425,7 @@ async function handleOAuthCallback(request, response, url) {
       throw httpError(409, "Solicitacao 0auth ja concluida, revogada ou expirada.");
     }
     const installation = db.installations.find((item) => item.installationId === currentState.installationId);
-    if (!installation) throw httpError(404, "Instalacao TronSoftOS nao encontrada.");
+    if (!installation) throw httpError(404, "Instalacao TronSystem nao encontrada.");
     const existing = latestOAuthCredential(db, installation);
     const credential = existing || {
       id: randomUUID(),
@@ -2457,7 +2457,7 @@ async function handleOAuthCallback(request, response, url) {
   });
 
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  response.end(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>0auth concluido</title><body style="font-family:Arial;padding:32px"><h1>Google Drive conectado</h1><p>Conta autorizada para backups do TronSoftOS.</p><p>Voce ja pode fechar esta janela.</p></body></html>`);
+  response.end(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>0auth concluido</title><body style="font-family:Arial;padding:32px"><h1>Google Drive conectado</h1><p>Conta autorizada para backups do TronSystem.</p><p>Voce ja pode fechar esta janela.</p></body></html>`);
 }
 
 async function handleOAuthAccessToken(request, response) {
@@ -2676,7 +2676,7 @@ async function handlePairTronsoftos(request, response) {
     installationToken: installation.token,
     clientId: client.id,
     status: installation.status,
-    message: "TronSoftOS vinculado com sucesso."
+    message: "TronSystem vinculado com sucesso."
   });
 }
 
@@ -3142,5 +3142,5 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(port, () => {
-  console.log(`Central TronSoftOS rodando em http://localhost:${server.address().port}`);
+  console.log(`Central TronSystem rodando em http://localhost:${server.address().port}`);
 });
