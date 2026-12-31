@@ -3131,6 +3131,52 @@ function containerVersionLabel(container = {}) {
     || "-";
 }
 
+function shortDateTime(value) {
+  return new Date(value).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function serviceUptime(container, seen = {}, now = Date.now()) {
+  if (serviceStatusTone(container.status) !== "online") return null;
+  const known = seen[container.name];
+  const started = Date.parse(known?.running ? known.startedAt : "");
+  if (!Number.isFinite(started)) {
+    // Servidor reserva: a Central nao acompanha os reinicios, mas o texto do Docker vem junto.
+    const text = /^up (?:about )?(.+?)(?: \(.*)?$/i.exec(container.detail || "")?.[1];
+    if (!text) return null;
+    const names = { second: "segundo", minute: "minuto", hour: "hora", day: "dia", week: "semana", month: "mes", year: "ano" };
+    const parts = /^(less than an?|an?|\d+) (second|minute|hour|day|week|month|year)s?/i.exec(text);
+    if (!parts) return null;
+    const amount = Number(parts[1]) || 1;
+    const name = names[parts[2].toLowerCase()];
+    return { label: `ha cerca de ${amount} ${amount === 1 ? name : name === "mes" ? "meses" : `${name}s`}`, since: "", recent: /second|minute/i.test(parts[2]) };
+  }
+  const minutes = Math.max(0, Math.floor((now - started) / 60000));
+  const days = Math.floor(minutes / 1440);
+  const plural = days === 1 ? "dia" : "dias";
+  const label = minutes < 1 ? "menos de 1 min"
+    : minutes < 60 ? `${minutes} min`
+      : days < 1 ? `${Math.floor(minutes / 60)} h${known.precision < 3600 && minutes % 60 ? ` ${minutes % 60} min` : ""}`
+        : `${days} ${plural}${known.precision < 3600 && Math.floor(minutes % 1440 / 60) ? ` ${Math.floor(minutes % 1440 / 60)} h` : ""}`;
+  return {
+    label: `ha ${known.precision >= 3600 ? "cerca de " : ""}${label}`,
+    since: known.precision < 3600 ? `desde ${shortDateTime(known.startedAt)}` : known.precision === 3600 ? `por volta de ${shortDateTime(known.startedAt)}` : "",
+    recent: minutes < 60
+  };
+}
+
+function renderServiceRestarts(services = {}) {
+  if (!services.trackedSince) return "";
+  const labels = { restarted: "reiniciado", updated: "atualizado e reiniciado", started: "iniciado", stopped: "parou" };
+  const events = Array.isArray(services.restarts) ? services.restarts : [];
+  return `
+    <div class="service-restarts">
+      <h4>Reinicios e paradas nos ultimos 30 dias</h4>
+      ${events.length ? `<ul>${events.slice(0, 20).map((event) => `<li><span>${escapeHtml(shortDateTime(event.at))}</span><strong>${escapeHtml(event.name)}</strong><span class="${event.kind === "stopped" ? "down" : ""}">${escapeHtml(labels[event.kind] || event.kind)}</span></li>`).join("")}</ul>${events.length > 20 ? `<p class="empty-note">Exibindo os 20 mais recentes de ${events.length}.</p>` : ""}`
+        : `<p class="empty-note">Nenhum registrado. A Central acompanha este servidor desde ${escapeHtml(formatDateTime(services.trackedSince))}.</p>`}
+    </div>
+  `;
+}
+
 function renderServiceInventory(services = {}, platform = "") {
   const apps = Array.isArray(services.apps) ? services.apps : [];
   const looseContainers = Array.isArray(services.containers) ? services.containers : [];
@@ -3181,24 +3227,28 @@ function renderServiceInventory(services = {}, platform = "") {
       <div class="service-header" aria-hidden="true">
         <span>Servico</span>
         <span>Status</span>
-        <span>Versao</span>
+        <span>Rodando</span>
       </div>
       ${rows.slice(0, 40).map((container) => {
         const tone = serviceStatusTone(container.status);
+        const uptime = serviceUptime(container, services.seen);
         return `
           <article class="service-row">
-            <div class="service-name">
+            <div class="service-name" title="${escapeHtml(container.image || "")}">
               <strong>${escapeHtml(container.name || "container")}</strong>
-              <span>${escapeHtml(container.app || "-")}</span>
-              ${container.image || container.detail ? `<small title="${escapeHtml(container.image || container.detail)}">${escapeHtml(container.image || container.detail)}</small>` : ""}
+              <span>${escapeHtml(container.app || "-")} - versao ${escapeHtml(containerVersionLabel(container))}</span>
             </div>
             <span class="status ${escapeHtml(tone)}">${escapeHtml(serviceStatusLabel(container.status))}</span>
-            <span class="service-version">${escapeHtml(containerVersionLabel(container))}</span>
+            <div class="service-uptime ${uptime?.recent ? "recent" : ""}">
+              <strong>${escapeHtml(uptime?.label || (tone === "online" ? "Sem leitura" : "-"))}</strong>
+              ${uptime?.since ? `<small>${escapeHtml(uptime.since)}</small>` : ""}
+            </div>
           </article>
         `;
       }).join("")}
       ${rows.length > 40 ? `<p class="empty-note">Exibindo 40 de ${rows.length} itens recebidos.</p>` : ""}
     </div>
+    ${renderServiceRestarts(services)}
   `;
 }
 

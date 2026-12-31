@@ -6,6 +6,7 @@ import { basename, extname, join, normalize, resolve } from "node:path";
 import { pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dbMutationActive, metricsHistory, readDb, runDbMutation, storageInfo, writeDb } from "./storage.js";
+import { trackServices } from "./service-uptime.js";
 import { historyRanges, metricSample, peerMetrics } from "./metrics-history.js";
 import { assertClientCanBeDeleted, authenticateInstallation, tokenRejectedRecently, rebindInstallation, resetTarget } from "./installation-policy.js";
 import { downloadStore } from "./downloads.js";
@@ -1007,7 +1008,8 @@ function normalizeServiceInventory(payload = {}, previous = {}) {
       imageTag: String(container.imageTag || container.ImageTag || ""),
       imageId: String(container.imageId || container.ImageId || container.ID || "").replace(/^sha256:/, "").slice(0, 12),
       version: String(container.version || container.Version || ""),
-      revision: String(container.revision || container.Revision || "").slice(0, 12)
+      revision: String(container.revision || container.Revision || "").slice(0, 12),
+      startedAt: String(container.startedAt || container.StartedAt || "")
     };
   };
 
@@ -1036,14 +1038,14 @@ function normalizeServiceInventory(payload = {}, previous = {}) {
     ? sourceContainers.map(normalizeContainerSafe).filter(Boolean).slice(0, 80)
     : [];
 
-  return {
+  return trackServices({
     ...source,
     collectedAt: source.collectedAt || source.CollectedAt || payload.collectedAt || payload.CollectedAt || nowIso(),
     platform: String(source.platform || source.Platform || payload.agent?.type || payload.Agent?.type || payload.tronsoftos?.channel || payload.Tronsoftos?.channel || ""),
     detail: String(source.detail || source.Detail || ""),
     apps,
     containers
-  };
+  }, previous, { firebirdUptimeSeconds: payload.metrics?.firebird?.uptimeSeconds ?? null });
 }
 
 function normalizeCloudflare(cloudflare = null, previous = null) {

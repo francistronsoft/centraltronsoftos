@@ -1,6 +1,6 @@
 {
   "name": "central-tronsoftos",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "private": true,
   "description": "Central de monitoramento para clientes TronSoftOS.",
   "type": "module",

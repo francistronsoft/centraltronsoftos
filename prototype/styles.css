@@ -2836,7 +2836,8 @@ tr:last-child td {
 
 .service-table {
   display: grid;
-  max-height: 320px;
+  grid-auto-rows: max-content;
+  max-height: 420px;
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -2846,7 +2847,7 @@ tr:last-child td {
 .service-header,
 .service-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(92px, auto) minmax(60px, auto);
+  grid-template-columns: minmax(0, 1fr) 92px minmax(0, 150px);
   gap: 12px;
   align-items: center;
   min-height: 42px;
@@ -2906,8 +2907,54 @@ tr:last-child td {
   text-align: center;
 }
 
-.service-version {
-  color: var(--text);
+.service-row .service-name span,
+.service-row .service-name strong,
+.service-row .service-uptime strong,
+.service-row .service-uptime small {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.service-uptime.recent strong {
+  color: var(--warn);
+}
+
+.service-restarts {
+  margin-top: 14px;
+}
+
+.service-restarts h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.service-restarts ul {
+  display: grid;
+  gap: 4px;
+  max-height: 180px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.service-restarts li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
+}
+
+.service-restarts li strong {
+  overflow-wrap: anywhere;
+}
+
+.service-restarts li span {
+  color: var(--muted);
+}
+
+.service-restarts li span.down {
+  color: var(--danger);
 }
 
 .service-detail {
@@ -2966,7 +3013,11 @@ tr:last-child td {
   .ops-grid,
   .ops-detail-main,
   .dashboard-map-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ops-panel-wide {
+    grid-column: auto;
   }
 }
 
